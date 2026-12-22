@@ -25,6 +25,24 @@ header h1{font-size:16px;font-weight:600;letter-spacing:.01em;margin:0;flex:1;di
 header h1 small{font:400 12px var(--num);color:var(--dim)}
 .hbtn{height:30px;padding:0 12px;border-radius:15px;background:var(--raise);font-size:13px;font-weight:500}
 .hbtn:active{background:var(--line)}
+.hbtn:disabled{opacity:.3}
+.hbtn.ic{width:30px;padding:0;display:grid;place-items:center}
+.hbtn.ic svg{width:16px;height:16px;fill:none;stroke:var(--bone);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+header h1{white-space:nowrap;overflow:hidden}
+#ab{position:absolute;left:8px;bottom:8px;display:none;gap:6px}
+#ab.on{display:flex}
+#ab button{width:36px;height:36px;border-radius:18px;background:#0e0c0bcc;font:600 15px var(--num);color:var(--bone)}
+#ab button.on{background:var(--flash);color:var(--ink)}
+#busy.tap{pointer-events:auto}
+.wide{display:block;width:100%;height:42px;border-radius:21px;background:var(--raise);font-weight:600;margin:6px 0 4px}
+.wide.pri{background:var(--flash);color:var(--ink)}
+.grid9{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.grid9 button{display:block;position:relative;border-radius:6px;overflow:hidden}
+.grid9 button.now{outline:2px solid var(--flash)}
+.grid9 canvas{display:block;width:100%;height:auto}
+.grid9 span{position:absolute;left:0;right:0;bottom:0;padding:3px 0;font:500 12px var(--num);background:#0e0c0bb0;text-align:center}
+#outB video{display:block;max-width:100%;max-height:62vh;margin:0 auto}
+#outB pre{font:13px/1.45 var(--ui);white-space:pre-wrap;margin:0;-webkit-user-select:text;user-select:text}
 #stageWrap{flex:1;min-height:120px;position:relative;display:flex;align-items:center;justify-content:center;touch-action:none;overflow:hidden}
 #frame{position:relative;background:#000;box-shadow:0 0 0 1px #2a2320,0 12px 40px #0009}
 #gl,#dome{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -34,17 +52,17 @@ header h1 small{font:400 12px var(--num);color:var(--dim)}
 #busy{position:absolute;left:10px;top:10px;font:12px var(--num);color:var(--bone);background:#0e0c0bb8;padding:4px 9px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}
 #busy.on{opacity:1}
 #transport{flex:none;padding:8px 12px 4px}
-.trow{display:flex;align-items:center;gap:6px}
-.tbtn{width:38px;height:38px;border-radius:19px;display:grid;place-items:center;background:var(--raise)}
+.trow{display:flex;align-items:center;gap:5px}
+.tbtn{width:38px;min-width:24px;height:38px;border-radius:19px;display:grid;place-items:center;background:var(--raise)}
 .tbtn:active{background:var(--line)}
 .tbtn svg{width:18px;height:18px;fill:var(--bone)}
 #play{width:46px;height:46px;border-radius:23px;background:var(--bone)}
 #play svg{fill:var(--ink);width:20px;height:20px}
-#clock{flex:1;text-align:center;font:500 21px var(--num);font-variant-numeric:tabular-nums;letter-spacing:.01em;white-space:nowrap}
-#clock span{display:block;font:400 11px var(--ui);color:var(--dim);margin-top:-1px;overflow:hidden;text-overflow:ellipsis}
-#speed{height:38px;padding:0 10px;border-radius:19px;background:var(--raise);font:500 13px var(--num);min-width:56px}
-#shutter{width:50px;height:50px;border-radius:25px;border:3px solid var(--flash);display:grid;place-items:center}
-#shutter i{width:36px;height:36px;border-radius:18px;background:var(--flash);display:block;transition:transform .1s}
+#clock{flex:1 0 auto;text-align:center;font:500 19px var(--num);font-variant-numeric:tabular-nums;letter-spacing:.01em;white-space:nowrap}
+#clock span{display:block;width:0;min-width:100%;white-space:nowrap;font:400 11px var(--ui);color:var(--dim);margin-top:-1px;overflow:hidden;text-overflow:ellipsis}
+#speed{flex:none;height:38px;padding:0 7px;border-radius:19px;background:var(--raise);font:500 13px var(--num);min-width:48px}
+#shutter{flex:none;width:46px;height:46px;border-radius:23px;border:3px solid var(--flash);display:grid;place-items:center}
+#shutter i{width:32px;height:32px;border-radius:16px;background:var(--flash);display:block;transition:transform .1s}
 #shutter:active i{transform:scale(.86)}
 #track{position:relative;height:34px;margin-top:4px;touch-action:none;cursor:pointer}
 #track .rail{position:absolute;left:0;right:0;top:15px;height:4px;border-radius:2px;background:var(--line)}
@@ -94,10 +112,10 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:11px;ba
 .lnum{width:30px;height:30px;border-radius:15px;background:var(--raise);font:600 14px var(--num)}
 .lnum.on{background:var(--bone);color:var(--ink)}
 .lnum.off{opacity:.45}
-#sheet,#shot{position:fixed;inset:0;background:#0e0c0bee;z-index:10;display:none;flex-direction:column;padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 14px)}
-#sheet.on,#shot.on{display:flex}
-#sheet h2,#shot h2{font-size:17px;font-weight:600;margin:4px 0 10px;display:flex;align-items:center}
-#sheet h2 span,#shot h2 span{flex:1}
+#sheet,#shot,#more,#out{position:fixed;inset:0;background:#0e0c0bee;z-index:10;display:none;flex-direction:column;padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 14px)}
+#sheet.on,#shot.on,#more.on,#out.on{display:flex}
+#sheet h2,#shot h2,#more h2,#out h2{font-size:17px;font-weight:600;margin:4px 0 10px;display:flex;align-items:center}
+#sheet h2 span,#shot h2 span,#more h2 span,#out h2 span{flex:1}
 .list{overflow-y:auto;flex:1}
 .item{display:block;width:100%;text-align:left;padding:12px 2px;border-bottom:1px solid var(--line)}
 .item b{display:block;font-size:15px;font-weight:600}
@@ -123,8 +141,10 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:11px;ba
 <div id="app">
   <header>
     <h1>Droplet Studio <small id="ver"></small></h1>
+    <button class="hbtn ic" id="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg></button>
+    <button class="hbtn ic" id="redo" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3"/></svg></button>
+    <button class="hbtn" id="moreBtn">More</button>
     <button class="hbtn" id="shotsBtn">Setups</button>
-    <button class="hbtn" id="resetBtn">Reset</button>
   </header>
   <div id="stageWrap">
     <div id="frame">
@@ -132,6 +152,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:11px;ba
       <canvas id="dome"></canvas>
       <canvas id="rig" aria-label="Rig overview"></canvas>
       <div id="busy"></div>
+      <div id="ab"><button>A</button><button>B</button></div>
     </div>
   </div>
   <div id="transport">
@@ -151,6 +172,8 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:11px;ba
   <div id="panel"></div>
 </div>
 <div id="sheet"><h2><span>Setups</span><button class="hbtn" id="sheetX">Close</button></h2><div class="list" id="sheetList"></div></div>
+<div id="more"><h2><span>More</span><button class="hbtn" id="moreX">Close</button></h2><div class="list" id="moreList"></div></div>
+<div id="out"><h2><span id="outT"></span><button class="hbtn" id="outX">Close</button></h2><div class="list" id="outB"></div><div class="acts" id="outA"></div></div>
 <div id="shot"><h2><span id="shotT">Photo</span><button class="hbtn" id="shotX">Close</button></h2><div class="pic"><img id="shotImg" alt="Captured photo"></div>
   <div class="acts"><button class="act" id="shotDl">Download</button><button class="act pri" id="shotShare">Save or share</button></div></div>
 <input type="file" id="bgFile" accept="image/*" hidden>
@@ -187,6 +210,8 @@ uniform vec3 uDropCol[ND];
 uniform vec4 uBnd;
 uniform vec2 uHr;
 uniform vec4 uWav;
+uniform vec4 uBead[NS];
+uniform float uDep;
 uniform float uSoft, uHaze;
 uniform vec2 uJit;
 vec3 gC;
@@ -249,7 +274,8 @@ float poolH(vec2 xz) {
     float r2 = dot(dd, dd);
     float rs = sqrt(r2 + .36);
     float Rc = uSysA[s].z;
-    h -= uSysA[s].w * exp(-1.3 * r2 / (Rc * Rc));
+    float cr = uSysA[s].w * exp(-1.3 * r2 / (Rc * Rc));
+    h -= cr > 0. ? uDep * tanh(cr / uDep) : cr;
     float l = (rs - uSysB[s].y) / uSysB[s].z;
     h += uSysB[s].x * exp(-l * l);
     for (int j = 0; j < 2; j++) {
@@ -395,6 +421,11 @@ float map(vec3 p, out vec3 col) {
       float dj = smin(dcol, dt, .7 * j.y);
       vec3 jc = mix(uPool, sc, uJetB[s].w * smoothstep(0., .6 * j.x + .5, q.y));
       opU(d, col, dj, jc, 1.1);
+    }
+    // the bead a thin jet pinches off its tip
+    if (uBead[s].w > .5) {
+      vec3 qb = p - vec3(uBead[s].x, uSysH[s] + uBead[s].y, 0.);
+      opU(d, col, length(qb) - uBead[s].z, mix(uPool, sc, .9), .4 * uBead[s].z);
     }
   }
 
@@ -803,7 +834,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.4';
+const VERSION='1.5';
 let G=9.81e-3;const NS=3,NL=2,NR=5,ND=3,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -814,7 +845,7 @@ const lin=h=>{const n=parseInt(h.slice(1),16);return[(n>>16)&255,(n>>8)&255,n&25
 
 /* ---------------------------------------------------------------- defaults */
 const DEF={
-  height:400,grav:1,scale:1,seed:1,rand:{all:1,spikes:.5,rim:.3,lean:.25,spray:.5,release:0},
+  height:400,depth:20,grav:1,scale:1,seed:1,strobe:1,strobeGap:8,burst:{mode:'time',step:2},rand:{all:1,spikes:.5,rim:.3,lean:.25,spray:.5,release:0},
   drops:[{on:true,D:4.5,delay:0,x:0,visc:1,spray:1},{on:true,D:4.6,delay:98,x:1.5,visc:1,spray:1},{on:false,D:4,delay:26,x:0,visc:1,spray:1}],
   mu:12,sigma:45,rho:1000,look:'milk',trans:.5,
   colors:{pool:'#4fbfae',d1:'#e6f5dc',d2:'#6fa9ea',d3:'#8a80e6',bg:'#30221d',glow:'#6a4a3c',basin:'#0d0e10'},
@@ -830,11 +861,11 @@ const DEF={
 };
 let P=JSON.parse(JSON.stringify(DEF));
 function adopt(s){const p=JSON.parse(JSON.stringify(DEF));
-  Object.assign(p,s,{colors:Object.assign({},DEF.colors,s.colors),cam:Object.assign({},DEF.cam,s.cam),rand:Object.assign({},DEF.rand,s.rand),bgp:Object.assign({},DEF.bgp,s.bgp),edit:Object.assign({},DEF.edit,s.edit)});
+  Object.assign(p,s,{colors:Object.assign({},DEF.colors,s.colors),cam:Object.assign({},DEF.cam,s.cam),rand:Object.assign({},DEF.rand,s.rand),bgp:Object.assign({},DEF.bgp,s.bgp),edit:Object.assign({},DEF.edit,s.edit),burst:Object.assign({},DEF.burst,s.burst)});
   p.drops=DEF.drops.map((d,i)=>Object.assign({},d,(s.drops||[])[i]));p.lights=DEF.lights.map((d,i)=>Object.assign({},d,(s.lights||[])[i]));return p}
 try{const s=JSON.parse(localStorage.getItem('dropletStudio.v1')||'null');if(s&&s.drops&&s.lights)P=adopt(s)}catch(e){}
 let saveT=0;
-function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{P.time=time;localStorage.setItem('dropletStudio.v1',JSON.stringify(P))}catch(e){}},400)}
+function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{P.time=time;localStorage.setItem('dropletStudio.v1',JSON.stringify(P))}catch(e){}record()},400)}
 
 /* ---------------------------------------------------------------- drop physics model
    Units: mm, ms. t = 0 is the moment drop 1 touches the pool. */
@@ -843,6 +874,11 @@ const secFat=(seed,i,rs)=>1+(hash(seed+i*8.3+1.1)-.5)*.8*Math.min(rs,1);
 function wobf(W,c,s){const ax=c*c-s*s,ay=2*c*s;return W[0]*ax+W[1]*ay+W[2]*(ax*c-ay*s)+W[3]*(ax*s+ay*c)}
 function wavJS(x,z,ph){const a=x*.035+z*.105+ph+1.3,b=-x*.06+z*.164+ph*1.256+4.1;
   return .5*(Math.sin(a)-.22*Math.cos(2*a))+.28*(Math.sin(b)-.22*Math.cos(2*b))+.14*Math.sin(x*.19+z*.226+ph*1.634+.7)+.08*Math.sin(-x*.043+z*.49+ph*2.11+2.9)}
+// thin liquids pinch a bead off the tip of the jet; it flies on under gravity alone while the column is held back
+function beadZ(s,t){const b=s.bead;if(!b||t<b.tp)return null;
+  if(b.z0===undefined){b.r=s.rTip*(1+.8*Math.exp(-(b.tp-s.t0-s.tJ)/14));b.z0=jetZ(s,b.tp)-b.r;b.v0=(jetZ(s,b.tp)-jetZ(s,b.tp-.1))/.1+.1*s.Vj*b.pn;b.x=s.x+jetOff(s,b.z0)}
+  const w=t-b.tp;return b.z0+b.v0*w-.5*G*w*w}
+const lamGap=(L,t)=>L.gap0?L.gap0*(1-smooth(0,L.tg,t-L.tc)):0;
 function jetOff(s,z){z=Math.max(z,0);return s.lean*z+s.bend*z*z}
 function buildScene(P){
   G=9.81e-3*(P.grav||1);
@@ -861,11 +897,13 @@ function buildScene(P){
     Tosc:2*Math.PI/Math.sqrt(8*P.sigma*1e-3/(P.rho*Math.pow(d.D*.5e-3,3)))*1000})});
   const mkSys=d=>{
     const D=d.D,Fr=U*U/(G*D),oh=Oh(D,Math.pow(d.visc,.4)),dv=1/(1+12*oh),we=We(D,U);
-    const Rm=.55*D*Math.pow(Fr,.25)*Math.pow(dv,.25),Tc=Math.sqrt(Rm/G);
-    const s={t0:d.tA,x:d.x,D,Rm,Tc,dv,we,oh,sp:smooth(1200,4200,we*Math.pow(oh,-.4)),
-      Amax:.85*Rm*Math.pow(dv,.3),Hc:1.3*D*Math.pow(Math.min(we,4000)/500,.35)*(1+.1*Math.log10(Math.max(we/4000,1)))*Math.pow(dv,1.5),tJ:1.35*Tc,
-      Hj:.85*U*Math.sqrt(D/G)*Math.pow(dv,.7),ge:1.6*G,kinks:[],boost:1,ci:d.i,seed:17.3+d.i*41.7+sd,
-      rMid:D*(.3+.35*(1-dv)),N:Math.round(clamp((6+16*Math.sqrt(Math.min(we,3000)/600)*dv*dv)*(1+.4*Math.max(d.spray-1,0)),6,26))};
+    // a shallow pool cannot open a deep crater: the splash goes up as a taller, thinner crown and the jet is squat or missing
+    const dep=P.depth||20,sh=1-smooth(.3,2,dep/D);
+    const Rm=.55*D*Math.pow(Fr,.25)*Math.pow(dv,.25)*(1+.3*sh),Tc=Math.sqrt(Rm/G);
+    const s={t0:d.tA,x:d.x,D,Rm,Tc,dv,we,oh,sh,sp:Math.max(smooth(1200,4200,we*Math.pow(oh,-.4)),.6*sh),
+      Amax:Math.min(.85*Rm*Math.pow(dv,.3),dep*.92),Hc:(1+1.1*sh)*1.3*D*Math.pow(Math.min(we,4000)/500,.35)*(1+.1*Math.log10(Math.max(we/4000,1)))*Math.pow(dv,1.5),tJ:1.35*Tc,
+      Hj:.85*U*Math.sqrt(D/G)*Math.pow(dv,.7)*(1-.85*Math.pow(sh,1.2)),ge:1.6*G,kinks:[],boost:1,ci:d.i,seed:17.3+d.i*41.7+sd,
+      rMid:D*(.3+.35*(1-dv))*(1+.6*sh),N:Math.round(clamp((6+16*Math.sqrt(Math.min(we,3000)/600)*dv*dv)*(1+.4*Math.max(d.spray-1,0)),6,26))};
     s.rTip=s.rMid*1.25;s.amt=d.spray;s.spE=spE(s.sp,d.spray);s.fs=fs;
     const hh=k=>2*hash(s.seed+k*3.37)-1;s.RS=RS;s.lean=RS.l*.05*hh(1);s.bend=RS.l*.04*hh(2)/Math.max(s.Hj,5);
     s.W=[.1*RS.r*hh(3),.1*RS.r*hh(4),.07*RS.r*hh(5),.07*RS.r*hh(6)];
@@ -878,8 +916,10 @@ function buildScene(P){
     for(;t<s.t0+s.tJ+900;t+=.25){const z=jetZ(s,t);if(z>zm){zm=z;s.tPk=t}
       if(s.tEnd===null&&z<0&&t>s.t0+s.tJ+1)s.tEnd=t;
       if(z<-(4*s.rTip*1.6+3)){break}}
-    s.zPk=zm;s.tOff=t;if(s.tEnd===null)s.tEnd=t}
+    s.zPk=zm;s.tOff=t;if(s.tEnd===null)s.tEnd=t;
+    if(!s.kinks.length){const pn=smooth(.6,.92,s.dv)*(1-s.sh)*(s.Hj*s.boost>14?1:0);s.bead=pn>.02?{pn,tp:s.t0+s.tJ+.45*s.Vj/s.ge}:null}}
   S.drops.sort((a,b)=>a.tA-b.tA);
+  const topZ=(s,t)=>{const z=jetZ(s,t),zb=beadZ(s,t);return zb!==null&&!(s.bead.tHit<=t)?Math.max(z,zb+s.bead.r):z};
   const bottom=(d,t)=>{const w=d.tA-t;return w>=0?U*w+.5*G*w*w:U*w};
   S.bottom=bottom;
   S.drops.forEach((d,k)=>{
@@ -894,24 +934,26 @@ function buildScene(P){
     // look for a meeting with the rising or falling jet
     let tc=null,t0=cur.t0+cur.tJ,t1=Math.min(d.tA,cur.tEnd),prev=t0;
     for(let t=t0+.2;t<=t1+.2;t+=.2){
-      if(bottom(d,t)-jetZ(cur,t)<=0){let a=prev,b=t;for(let i=0;i<24;i++){const m=(a+b)/2;if(bottom(d,m)-jetZ(cur,m)>0)a=m;else b=m}tc=(a+b)/2;break}
+      if(bottom(d,t)-topZ(cur,t)<=0){let a=prev,b=t;for(let i=0;i<24;i++){const m=(a+b)/2;if(bottom(d,m)-topZ(cur,m)>0)a=m;else b=m}tc=(a+b)/2;break}
       prev=t}
     const dx=d.x-cur.x-(tc===null?0:jetOff(cur,jetZ(cur,tc))),reach=.5*d.D+.85*cur.rTip;
     if(tc===null||tc>=cur.tEnd||Math.abs(dx)>reach){mkSys(d);return}
-    const zc=jetZ(cur,tc),vt=(jetZ(cur,tc+.05)-jetZ(cur,tc-.05))/.1,vd=Math.sqrt(Math.max(U*U-2*G*zc,.1));
+    const zcol=jetZ(cur,tc),zc=topZ(cur,tc),gap0=zc-zcol>.4?zc-zcol:0;
+    if(cur.bead){if(tc<cur.bead.tp)cur.bead=null;else if(cur.bead.tHit===undefined)cur.bead.tHit=tc}
+    const vt=(jetZ(cur,tc+.05)-jetZ(cur,tc-.05))/.1,vd=Math.sqrt(Math.max(U*U-2*G*zc,.1));
     const Vr=Math.max(vd+vt,.3),we=We(d.D,Vr),oh=Oh(d.D,Math.pow(d.visc,.8)),dv=1/(1+12*oh);
     const L={tc,sys:cur,D:d.D,ci:d.i,we,dv,sp:smooth(1500,5200,we*Math.pow(oh,-.4)),
       Rmax:d.D*(1.3+.095*Math.sqrt(Math.min(we,2500))+.35*Math.log10(Math.max(we/2500,1)))*Math.pow(dv,.8),
       te:.4*Math.sqrt(P.rho*Math.pow(d.D,3)*1e-6/P.sigma)*1000*(1+2.5*oh)*tk,amt:d.spray,fs,
       cup:clamp(-.3+1.6*vt/cur.Vj,-.9,1.1),asym:clamp(Math.abs(dx)/reach,0,1),dir:dx<0?-1:1,
       zOff:.8*cur.rTip,seed:91.7+d.i*23.9+sd,N:Math.round(clamp((8+16*Math.sqrt(Math.min(we,3000)/700)*dv*dv)*(1+.4*Math.max(d.spray-1,0)),7,28))};
-    L.spE=spE(L.sp,d.spray);
+    L.spE=spE(L.sp,d.spray);L.gap0=gap0;L.tg=gap0/1.3;
     {const V=Math.PI*Math.pow(L.D,3)/6,Rf=.6*L.Rmax,rf=clamp(Math.sqrt(.72*V/(2*Math.PI*Math.PI*Rf)),.3,.9);
       L.etaR=3;L.V=V;L.Nb=Math.round(clamp(2*Math.PI*Rf/(9*rf),6,22));L.rb=Math.cbrt(.75*rf*rf*2*Math.PI*Rf/L.Nb)}
     const lh=k=>2*hash(L.seed+k*4.41)-1;L.RS=RS;L.W=[.12*RS.r*lh(1),.12*RS.r*lh(2),.09*RS.r*lh(3),.09*RS.r*lh(4)];L.tl=.2*RS.r*lh(5);L.as2=.12*RS.r*lh(6);
-    cur.kinks.push({t:tc,dv:.12*vd*Math.pow(d.D/cur.D,1.5),soft:3});fin(cur);
+    cur.kinks.push({t:tc+L.tg,dv:.12*vd*Math.pow(d.D/cur.D,1.5),soft:3});fin(cur);
     S.lams.push(L);d.fate={type:'lam',lam:L,tc,dx};
-    S.events.push({t:tc,label:'Drop '+(d.i+1)+' meets the jet',hit:1});
+    S.events.push({t:tc,label:'Drop '+(d.i+1)+(gap0?' meets the bead':' meets the jet'),hit:1});
   });
   S.systems.forEach(s=>{fin(s);if(s.zPk>1)S.events.push({t:s.tPk,label:'Jet at full height'})});
   S.events.sort((a,b)=>a.t-b.t);
@@ -936,7 +978,7 @@ function crownTip(s,i,t){const g=crownGeom(s,t),rs=s.RS.s,h1=hash(s.seed+i*7.13)
 function lamShape(L,t){const eta=(t-L.tc)/L.te;
   // the sheet spreads, then its rim pulls back a little while the whole cap droops under its own weight
   const f=eta<=0?0:eta<1?Math.sqrt(eta*(2-eta)):1-.4*smooth(1,3,eta);
-  const yc=jetZ(L.sys,t)-L.zOff,fz=smooth(-.5,5,yc);
+  const yc=jetZ(L.sys,t)-L.zOff+lamGap(L,t),fz=smooth(-.5,5,yc);
   return{eta,fz,R:L.Rmax*f*fz,yc,c2:(L.cup*.8-.09*eta*eta-.5*smooth(1.2,3,eta))/L.Rmax,tilt:-.75*L.asym+L.tl,as:.5*L.asym+L.as2}}
 function lamGeom(L,t){
   // after the sheet tears away from the stem its liquid is all in the rim, which falls freely as a ring of drops
@@ -957,7 +999,7 @@ function satellite(tip,td,vf,t){
 
 /* ---------------------------------------------------------------- frame state -> uniforms */
 const F={sysA:new Float32Array(NS*4),sysB:new Float32Array(NS*4),rip:new Float32Array(NS*8),crA:new Float32Array(NS*4),crB:new Float32Array(NS*4),
-  jetA:new Float32Array(NS*4),jetB:new Float32Array(NS*4),jetC:new Float32Array(NS*4),crW:new Float32Array(NS*4),lamW:new Float32Array(NL*4),sysCol:new Float32Array(NS*3),lamA:new Float32Array(NL*4),lamB:new Float32Array(NL*4),
+  jetA:new Float32Array(NS*4),jetB:new Float32Array(NS*4),jetC:new Float32Array(NS*4),bead:new Float32Array(NS*4),crW:new Float32Array(NS*4),lamW:new Float32Array(NL*4),sysCol:new Float32Array(NS*3),lamA:new Float32Array(NL*4),lamB:new Float32Array(NL*4),
   lamC:new Float32Array(NL*4),lamE:new Float32Array(NL*4),lamD:new Float32Array(NL*4),lamCol:new Float32Array(NL*3),ringBB:new Float32Array(NR*4),ringP:new Float32Array(NR*4),
   drop:new Float32Array(ND*4),dropCol:new Float32Array(ND*3),bnd:new Float32Array(4),hr:new Float32Array(2),wav:new Float32Array(4),sysH:new Float32Array(NS),data:new Float32Array(TEXW*NR*6*4),info:{}};
 function dropCol(i){return lin(P.colors['d'+(i+1)])}
@@ -1013,7 +1055,7 @@ function evalFrame(S,t){
     // crown wall and rim
     const rim=(.2+.05*s.D)*s.fs*Math.min(1,Math.sqrt(g.H/1.5)),fr=.72*rim*Math.min(1,g.H/.6);
     const ws=Math.abs(s.W[0])+Math.abs(s.W[1])+Math.abs(s.W[2])+Math.abs(s.W[3]);F.crW.set(s.W,si*4);
-    if(g.H>.02){F.crA.set([g.Rb,g.Rt,g.H,.11+.03*s.D],si*4);F.crB.set([rim,fr,-(.3*Math.max(A,0)+1),1],si*4);ext(s.x,g.Rt*(1+.6*ws)+1,-1,g.H*(1+1.6*ws)+1)}
+    if(g.H>.02){F.crA.set([g.Rb,g.Rt,g.H,(.11+.03*s.D)*(1-.3*s.sh)],si*4);F.crB.set([rim,fr,-(.3*Math.max(A,0)+1),1],si*4);ext(s.x,g.Rt*(1+.6*ws)+1,-1,g.H*(1+1.6*ws)+1)}
     if(tau<s.Tc*9){
       ring(si,s.N,fr,s.x,0,i=>{const tp=crownTip(s,i,t),tip=tt=>crownTip(s,i,tt),fat=secFat(s.seed,i,RS.s),br=(.15+.035*s.D)*s.fs,gr=smooth(.03,.25,sn);
         const T=[hasC(s,i,0)?tdC(s,i,0):Infinity,hasC(s,i,1)?tdC(s,i,1):Infinity];let vf0=[0,0];
@@ -1029,12 +1071,18 @@ function evalFrame(S,t){
     const u=tau-s.tJ;
     if(u>0&&t<s.tOff){const z=jetZ(s,t),fall=clamp((t-s.tPk)/Math.max(s.tEnd-s.tPk,1),0,1.3);
       let gain=1;S.lams.forEach(L=>{if(L.sys===s&&t>L.tc)gain+=.16*smooth(1,3,(t-L.tc)/L.te)});
-      const rT=s.rTip*(1+.8*Math.exp(-u/14))*(1+.5*fall*fall)*gain,rM=s.rMid*(1+1.3*Math.exp(-u/14))*(1+.6*fall*fall);
+      const pin=s.bead&&t>s.bead.tp?1-.3*s.bead.pn*smooth(0,5,t-s.bead.tp):1;
+      const rT=s.rTip*(1+.8*Math.exp(-u/14))*(1+.5*fall*fall)*gain*pin,rM=s.rMid*(1+1.3*Math.exp(-u/14))*(1+.6*fall*fall);
       const rise=clamp(u/(s.Vj/s.ge),0,1);
       F.jetA.set([z,rT,rM,.26*s.Rm*smooth(0,6,z)],si*4);
       F.jetC.set([s.lean,s.bend,0,0],si*4);
       F.jetB.set([1.6+.11*Math.max(z,0),.42*s.dv*s.dv*smooth(.35,.85,rise)*(1-smooth(.2,.8,fall)),1,.9],si*4);
       ext(s.x,Math.max(rT,rM+.26*s.Rm)+1.5+Math.abs(jetOff(s,z)),-3,z+1.5)}
+    {const zb=beadZ(s,t);
+      if(zb!==null){const b=s.bead,zj=t<s.tOff?jetZ(s,t):-99;let r=b.r*smooth(-(2*b.r+.8),-.3*b.r,zb);
+        if(b.tHit!==undefined&&t>b.tHit)r*=1-smooth(0,1.4,t-b.tHit);
+        if(zj>0)r*=smooth(zj-2.6*b.r,zj-.9*b.r,zb);
+        if(r>.02){F.bead.set([b.x,zb,r,1],si*4);ext(b.x,r+1,zb-r-1,zb+r+1)}}}
   });
 
   S.lams.forEach((L,li)=>{
@@ -1075,7 +1123,7 @@ function evalFrame(S,t){
     if(f.type==='lam'&&t>f.tc){
       const L=f.lam,eta=(t-L.tc)/L.te;if(eta>=.88)return;
       b=d.D/2*(1-eta/.9);a=d.D/2*(1+.9*eta)*(1-smooth(.5,.88,eta));
-      const zj=jetZ(L.sys,t);y=zj+b*.85;x=L.sys.x+jetOff(L.sys,zj)+f.dx*(1-smooth(0,.5,eta))}
+      const zj=jetZ(L.sys,t);y=zj+b*.85+lamGap(L,t);x=L.sys.x+jetOff(L.sys,zj)+f.dx*(1-smooth(0,.5,eta))}
     else{
       const hb=S.bottom(d,t),tr=t-(d.tA-Math.sqrt(2*P.height/G));
       if(tr<0||t-d.tA>6)return;
@@ -1187,15 +1235,16 @@ function drawScene(tg,w,h,aa,steps,sh,sc,shg,mb){
   gl.bindFramebuffer(gl.FRAMEBUFFER,tg.fbo);gl.viewport(0,0,w,h);
   if(sc){gl.enable(gl.SCISSOR_TEST);gl.scissor(sc[0],sc[1],sc[2],sc[3])}else gl.disable(gl.SCISSOR_TEST);
   gl.useProgram(progS);
-  if(mb){gl.enable(gl.BLEND);gl.blendColor(0,0,0,mb.a);gl.blendFunc(gl.CONSTANT_ALPHA,gl.ONE_MINUS_CONSTANT_ALPHA)}else gl.disable(gl.BLEND);
-  gl.uniform2fv(U.uJit,mb?mb.jit:[0,0]);
+  if(mb&&mb.max){gl.enable(gl.BLEND);gl.blendEquation(gl.MAX);gl.blendFunc(gl.ONE,gl.ONE)}
+  else if(mb){gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendColor(0,0,0,mb.a);gl.blendFunc(gl.CONSTANT_ALPHA,gl.ONE_MINUS_CONSTANT_ALPHA)}else gl.disable(gl.BLEND);
+  gl.uniform2fv(U.uJit,mb&&mb.jit?mb.jit:[0,0]);
   const cm=camera(),L=lightUniforms(),bs=BASINS[P.basin]||BASINS.black,lk=LOOKS[P.look]||LOOKS.milk;
   gl.uniform2f(U.uRes,w,h);gl.uniform3fv(U.uCam,cm.pos);gl.uniformMatrix3fv(U.uCM,false,cm.m);gl.uniform1f(U.uTan,.2/(P.cam.zoom||1));gl.uniform2fv(U.uEr,cm.er);
   gl.uniform1f(U.uFocus,P.cam.dist+(P.focus||0));gl.uniform1f(U.uSoft,(P.soft||0)*.65);gl.uniform1f(U.uHaze,(P.haze||0)*.85);gl.uniform1f(U.uAper,P.dof*2.2);
   gl.uniform1i(U.uAA,aa);gl.uniform1i(U.uSteps,steps);gl.uniform1i(U.uZero,0);gl.uniform1i(U.uShSteps,P.shadows>0.02&&lk.type===0?sh:0);gl.uniform1f(U.uShadow,P.shadows);gl.uniform2fv(U.uShG,shg||[.4,.3]);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,dataTex);gl.uniform1i(U.uData,0);
   gl.uniform4fv(U.uSysA,F.sysA);gl.uniform4fv(U.uSysB,F.sysB);gl.uniform4fv(U.uRip,F.rip);gl.uniform4fv(U.uCrA,F.crA);gl.uniform4fv(U.uCrB,F.crB);
-  gl.uniform4fv(U.uJetA,F.jetA);gl.uniform4fv(U.uJetB,F.jetB);gl.uniform4fv(U.uJetC,F.jetC);gl.uniform4fv(U.uCrW,F.crW);gl.uniform4fv(U.uLamW,F.lamW);gl.uniform3fv(U.uSysCol,F.sysCol);
+  gl.uniform4fv(U.uJetA,F.jetA);gl.uniform4fv(U.uJetB,F.jetB);gl.uniform4fv(U.uJetC,F.jetC);gl.uniform4fv(U.uBead,F.bead);gl.uniform1f(U.uDep,(P.depth||20)*.95);gl.uniform4fv(U.uCrW,F.crW);gl.uniform4fv(U.uLamW,F.lamW);gl.uniform3fv(U.uSysCol,F.sysCol);
   gl.uniform4fv(U.uLamA,F.lamA);gl.uniform4fv(U.uLamB,F.lamB);gl.uniform4fv(U.uLamC,F.lamC);gl.uniform4fv(U.uLamD,F.lamD);gl.uniform4fv(U.uLamE,F.lamE);gl.uniform3fv(U.uLamCol,F.lamCol);
   gl.uniform4fv(U.uRingBB,F.ringBB);gl.uniform4fv(U.uRingP,F.ringP);gl.uniform4fv(U.uDrop,F.drop);gl.uniform3fv(U.uDropCol,F.dropCol);gl.uniform4fv(U.uBnd,F.bnd);gl.uniform2fv(U.uHr,F.hr);gl.uniform4fv(U.uWav,F.wav);gl.uniform1fv(U.uSysH,F.sysH);gl.uniform1i(U.uPSteps,steps>100?140:72);
   gl.uniform3fv(U.uPool,lin(P.colors.pool));gl.uniform3fv(U.uBg,lin(P.colors.bg));gl.uniform3fv(U.uBgGlow,lin(P.colors.glow));gl.uniform1f(U.uGlow,P.glow);
@@ -1203,7 +1252,7 @@ function drawScene(tg,w,h,aa,steps,sh,sc,shg,mb){
   gl.uniform1f(U.uReal,P.real||0);gl.uniform1f(U.uBgAsp,bgAsp);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,bgTex);gl.uniform1i(U.uBgTex,1);gl.activeTexture(gl.TEXTURE0);
   gl.uniform3fv(U.uBasin,lin(P.basin==='custom'?P.colors.basin:bs.c));
   gl.uniform4f(U.uMat,lk.type,lk.rough,P.look==='pearl'?.25*P.trans:P.trans,.02+.5*(1-P.trans)*(1-P.trans));
-  gl.uniform4f(U.uBasinP,112,116,5,-16);gl.uniform4f(U.uBasinM,bs.f0,bs.metal,14,bs.rough);
+  gl.uniform4f(U.uBasinP,112,116,5,-16);gl.uniform4f(U.uBasinM,bs.f0,bs.metal,P.depth||20,bs.rough);
   gl.uniform1i(U.uNL,L.n);gl.uniform3fv(U.uLDir,L.dir);gl.uniform3fv(U.uLTx,L.tx);gl.uniform3fv(U.uLTy,L.ty);gl.uniform3fv(U.uLCol,L.col);
   gl.uniform3fv(U.uLDif,L.dif);gl.uniform3fv(U.uLSize,L.size);gl.uniform1fv(U.uLShK,L.shk);
   gl.drawArrays(gl.TRIANGLES,0,3)}
@@ -1219,7 +1268,7 @@ function upload(t){evalFrame(scene,t);gl.bindTexture(gl.TEXTURE_2D,dataTex);gl.t
 
 /* ---------------------------------------------------------------- render scheduling */
 let scene=buildScene(P),time=0,playing=false,scale=.45,ceil=1,ema=16,fcount=0,dirty=true,job=null,idleT=0,lastTs=0,interacting=0;
-const QUAL={live:{steps:70,sh:12,taps:14,g:[.4,.3]},fine:{steps:120,sh:30,taps:40,aa:4,g:[.22,.1],mb:8},photo:{steps:150,sh:44,taps:64,aa:4,g:[.18,.075],mb:12}};
+const QUAL={live:{steps:70,sh:12,taps:14,g:[.4,.3]},fine:{steps:120,sh:30,taps:40,aa:4,g:[.22,.1],mb:8},video:{steps:110,sh:22,taps:28,aa:2,g:[.25,.11],mb:6},photo:{steps:150,sh:44,taps:64,aa:4,g:[.18,.075],mb:12}};
 function request(){dirty=true;if(job&&job.kind==='fine'){job=null;busy('')}}
 function busy(s){const b=$('#busy');b.textContent=s;b.classList.toggle('on',!!s)}
 function liveFrame(){
@@ -1229,25 +1278,26 @@ function liveFrame(){
 // tiled high quality pass, a few tiles per frame so the phone never stalls
 // flash blur: the flash stays lit for a moment, so the frame is an average of several instants
 function tilePass(j,sc){
+  if(j.K>1){for(let i=0;i<j.K;i++){upload(time-(j.K-1-i)*P.strobeGap);drawScene(j.A,j.w,j.h,j.q.aa,j.q.steps,j.q.sh,sc,j.q.g,i?{max:1}:null)}return}
   if(j.S===1){drawScene(j.A,j.w,j.h,j.q.aa,j.q.steps,j.q.sh,sc,j.q.g);return}
   for(let i=0;i<j.S;i++){upload(time+(i/(j.S-1)-.5)*P.flash);
     drawScene(j.A,j.w,j.h,1,j.q.steps,j.q.sh,sc,j.q.g,{a:1/(i+1),jit:[hash(i*1.7+.3)-.5,hash(i*2.9+.8)-.5]})}}
-function startJob(kind,w,h,done){
+function startJob(kind,w,h,done,label){
   const q=QUAL[kind],A=kind==='fine'?target(hq,w,h):target(capA,w,h),th=Math.max(16,Math.round((kind==='fine'?26000:36000)/w));
   upload(time);
-  job={kind,w,h,A,q,th,y:0,n:0,phase:0,done,S:(P.flash||0)>.01?q.mb:1}}
+  job={kind,w,h,A,q,th,y:0,n:0,phase:0,done,label,K:P.strobe>1?P.strobe:1,S:(P.flash||0)>.01?q.mb:1}}
 function stepJob(){
   const j=job,b=performance.now();
   if(j.phase===0){
     do{const hh=Math.min(j.th,j.h-j.y);tilePass(j,[0,j.y,j.w,hh]);j.y+=hh;gl.flush()}
     while(j.y<j.h&&j.kind==='fine'&&++j.n%2);
-    if(j.kind==='photo')busy('Developing '+Math.round(100*j.y/j.h)+'%');
+    if(j.kind!=='fine')busy(j.label||'Developing '+Math.round(100*j.y/j.h)+'%');
     if(j.y>=j.h){j.phase=1;j.y=0}
     return}
   if(j.kind==='fine'){drawPost(j.A.tex,null,j.w,j.h,P.dof>0.02?j.q.taps:0);job=null;return}
   target(capB,j.w,j.h);
   const hh=Math.min(j.th*4,j.h-j.y);drawPost(j.A.tex,capB.fbo,j.w,j.h,P.dof>0.02?j.q.taps:0,[0,j.y,j.w,hh]);j.y+=hh;gl.flush();
-  if(j.y>=j.h){job=null;busy('');j.done()}}
+  if(j.y>=j.h){job=null;if(!j.label)busy('');j.done()}}
 function loop(ts){
   requestAnimationFrame(loop);
   const dt=Math.min(ts-lastTs,100);lastTs=ts;
@@ -1260,7 +1310,7 @@ function loop(ts){
       else if(ema<17.6&&scale<Math.min(1,ceil)){scale=Math.min(1,ceil,scale*1.05)}
       if(fcount%600===0)ceil=Math.min(1,ceil*1.1)}
     syncClock();liveFrame();idleT=ts;return}
-  if(job&&job.kind==='photo'){stepJob();return}
+  if(job&&job.kind!=='fine'){stepJob();return}
   if(dirty){dirty=false;liveFrame();idleT=ts;syncClock();return}
   if(job){stepJob();return}
   if(idleT&&ts-idleT>260&&!interacting){idleT=0;startJob('fine',canvas.width,canvas.height)}
@@ -1276,19 +1326,22 @@ function layout(){
   request();drawDome()}
 
 /* ---------------------------------------------------------------- capture */
-let shotBlob=null,shotName='';
+let shotBlob=null,shotName='',seq=null;
+function readCap(w,h){
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),strip=256,buf=new Uint8Array(w*strip*4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,capB.fbo);
+  for(let y=0;y<h;y+=strip){const hh=Math.min(strip,h-y);gl.readPixels(0,y,w,hh,gl.RGBA,gl.UNSIGNED_BYTE,buf);
+    const img=x.createImageData(w,hh);for(let r=0;r<hh;r++)img.data.set(buf.subarray((hh-1-r)*w*4,(hh-r)*w*4),r*w*4);
+    x.putImageData(img,0,h-y-hh)}
+  return c}
 function capture(){
-  if(job&&job.kind==='photo')return;
+  if(seq||(job&&job.kind!=='fine'))return;
   setPlaying(false);
   const ar=canvas.width/canvas.height,max=Math.min(P.photo,gl.getParameter(gl.MAX_TEXTURE_SIZE));
   const w=Math.round(ar>=1?max:max*ar),h=Math.round(ar>=1?max/ar:max);
   busy('Developing 0%');
   startJob('photo',w,h,()=>{
-    const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),strip=256,buf=new Uint8Array(w*strip*4);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,capB.fbo);
-    for(let y=0;y<h;y+=strip){const hh=Math.min(strip,h-y);gl.readPixels(0,y,w,hh,gl.RGBA,gl.UNSIGNED_BYTE,buf);
-      const img=x.createImageData(w,hh);for(let r=0;r<hh;r++)img.data.set(buf.subarray((hh-1-r)*w*4,(hh-r)*w*4),r*w*4);
-      x.putImageData(img,0,h-y-hh)}
+    const c=readCap(w,h);
     const png=P.format==='png';
     c.toBlob(bl=>{shotBlob=bl;const d=new Date(),p=n=>String(n).padStart(2,'0');
       shotName='Droplet-'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+(png?'.png':'.jpg');
@@ -1352,7 +1405,7 @@ function drawDome(){
 (function(){const st=$('#frame'),pts=new Map();let mode=null,li=-1,d0=0,dist0=0,ty0=0,my0=0,tx0=0,mx0=0;
   const loc=e=>{const r=st.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
   st.addEventListener('pointerdown',e=>{
-    if(e.target.id==='rig')return;
+    if(e.target.id==='rig'||e.target.closest('#ab'))return;
     st.setPointerCapture(e.pointerId);const p=loc(e);pts.set(e.pointerId,p);interacting=1;
     if(pts.size===1){mode='orbit';
       if(P.tab==='Lights'){let best=30,bi=-1;P.lights.forEach((L,i)=>{const q=lightXY(L),d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<best){best=d;bi=i}});
@@ -1422,6 +1475,7 @@ const PANES={
   Drops(p){
     let g=group(p,'Rig');
     slider(g,{label:'Nozzle height',min:150,max:650,step:5,get:()=>P.height,set:v=>P.height=v,fmt:len,phys:1});
+    slider(g,{label:'Pool depth',min:1,max:40,step:.5,get:()=>P.depth||20,set:v=>P.depth=v,fmt:len,phys:1});
     slider(g,{label:'Scale',min:.2,max:1000,log:1,get:()=>P.scale||1,set:v=>{P.scale=v;syncRows();syncSpeed()},fmt:v=>'×'+v,phys:1});
     slider(g,{label:'Gravity',min:.2,max:3,step:.05,get:()=>P.grav||1,set:v=>P.grav=v,fmt:v=>(9.81*v).toFixed(1)+' m/s²',phys:1});
     g=group(p,'Drop 1');
@@ -1502,12 +1556,14 @@ const PANES={
     g=group(p,'Lens');
     slider(g,{label:'Background blur',min:0,max:1,step:.01,get:()=>P.dof,set:v=>P.dof=v,fmt:pct});
     slider(g,{label:'Focus shift',min:-80,max:80,step:1,get:()=>P.focus||0,set:v=>P.focus=v,fmt:v=>(v>0?'+':'')+len(v)});
+    slider(g,{label:'Flashes',min:1,max:6,step:1,get:()=>P.strobe||1,set:v=>P.strobe=v,fmt:v=>v<2?'Single':v+' flashes'});
+    slider(g,{label:'Flash gap',min:1,max:40,step:.5,get:()=>P.strobeGap,set:v=>P.strobeGap=v,fmt:tms});
     slider(g,{label:'Flash blur',min:0,max:2,step:.02,get:()=>P.flash||0,set:v=>P.flash=v,fmt:v=>v<.01?'Off':tms(v)});
     g=group(p,'Photo');
     chips(g,{label:'Frame',options:[['4:5','4:5'],['3:4','3:4'],['1:1','1:1'],['16:9','16:9'],['fill','Fill']],get:()=>P.aspect,set:v=>{P.aspect=v;layout()}});
     chips(g,{label:'Long edge',options:[[1600,'1600'],[2400,'2400'],[3840,'3840']],get:()=>P.photo,set:v=>P.photo=+v});
     chips(g,{label:'File',options:[['jpeg','JPEG'],['png','PNG']],get:()=>P.format,set:v=>P.format=v});
-    p.appendChild(el('div','note','On the picture: drag to orbit, pinch to zoom, and slide two fingers to move the aim. Flash blur smears fast movement as a longer flash would; it shows once the picture settles and in photos.'))},
+    p.appendChild(el('div','note','On the picture: drag to orbit, pinch to zoom, and slide two fingers to move the aim. Several flashes show the splash at successive moments in one frame, and flash blur smears fast movement as a longer flash would; both appear once the picture settles and in photos.'))},
   Edit(p){
     const E=P.edit,sg=v=>(v>0?'+':'')+Math.round(v*100)+'%';
     let g=group(p,'Water edges');
@@ -1559,7 +1615,7 @@ const SETUPS=[
 ];
 function applySetup(i){
   const[,,patch,when,frac]=SETUPS[i];
-  const keep={scale:P.scale,soft:P.soft,haze:P.haze,flash:P.flash,focus:P.focus,edit:P.edit,waves:P.waves,real:P.real,bgp:P.bgp,grav:P.grav,rand:P.rand,seed:P.seed,colors:P.colors,lights:P.lights,basin:P.basin,look:P.look,trans:P.trans,glow:P.glow,shadows:P.shadows,aspect:P.aspect,photo:P.photo,format:P.format,tab:P.tab,light:P.light,speed:P.speed,dof:P.dof,vig:P.vig};
+  const keep={depth:P.depth,strobe:P.strobe,strobeGap:P.strobeGap,burst:P.burst,scale:P.scale,soft:P.soft,haze:P.haze,flash:P.flash,focus:P.focus,edit:P.edit,waves:P.waves,real:P.real,bgp:P.bgp,grav:P.grav,rand:P.rand,seed:P.seed,colors:P.colors,lights:P.lights,basin:P.basin,look:P.look,trans:P.trans,glow:P.glow,shadows:P.shadows,aspect:P.aspect,photo:P.photo,format:P.format,tab:P.tab,light:P.light,speed:P.speed,dof:P.dof,vig:P.vig};
   P=Object.assign(JSON.parse(JSON.stringify(DEF)),keep);patch(P);scene=buildScene(P);
   if(frac){const s=scene.systems[0],U=scene.U,tp=s.tJ+frac*s.Vj/s.ge,z=jetZ(s,s.t0+tp);P.drops[1].delay=Math.round((tp+(-U+Math.sqrt(U*U+2*G*Math.max(z,0)))/G)*2)/2;scene=buildScene(P)}
   time=clamp(when(scene),scene.tMin,scene.tMax);ticks();buildPanel();layout();syncClock();save()}
@@ -1592,13 +1648,106 @@ $('#imp').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
       const a=mine();a.push({name:String(o.name||f.name.replace(/\.json$/i,'')).slice(0,60),p});putMine(a);$('#sheet').classList.remove('on');loadSetup(p)}
     catch(err){alert('That file is not a Droplet Studio setup.')}};rd.readAsText(f)};
 $('#sheetX').onclick=()=>$('#sheet').classList.remove('on');
-$('#resetBtn').onclick=()=>{if(!confirm('Reset every setting to the starting setup?'))return;setPlaying(false);P=JSON.parse(JSON.stringify(DEF));applySetup(0)};
+
+/* ---------------------------------------------------------------- undo, compare, burst, clip, recipe */
+let hist=[],hi=-1,ab=null;
+const hkey=()=>JSON.stringify(adopt(Object.assign({},P,{time:0,tab:0,light:0})));
+function syncUndo(){$('#undo').disabled=hi<=0;$('#redo').disabled=hi>=hist.length-1}
+function record(){const k=hkey();if(k!==hist[hi]){hist.length=hi+1;hist.push(k);if(hist.length>60)hist.shift();hi=hist.length-1}syncUndo()}
+function stepHist(d){if(hi+d<0||hi+d>=hist.length)return;hi+=d;const li=P.light,p=JSON.parse(hist[hi]);p.time=time;p.light=li;loadSetup(p);syncUndo()}
+$('#undo').onclick=()=>stepHist(-1);$('#redo').onclick=()=>stepHist(1);
+function syncAB(){const e=$('#ab');e.classList.toggle('on',!!ab);if(ab)e.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.textContent===ab.cur))}
+$('#ab').querySelectorAll('button').forEach(b=>b.onclick=()=>{const to=b.textContent;if(!ab||ab.cur===to)return;ab[ab.cur]=snap();ab.cur=to;loadSetup(Object.assign({},ab[to],{time}));syncAB()});
+function showOut(title,body,acts){$('#outT').textContent=title;const B=$('#outB'),A=$('#outA');B.textContent='';A.textContent='';B.appendChild(body);
+  acts.forEach(([t,f,pri])=>{const b=el('button','act'+(pri?' pri':''),t);b.onclick=f;A.appendChild(b)});$('#out').classList.add('on')}
+$('#outX').onclick=()=>{$('#out').classList.remove('on');$('#outB').textContent=''};
+$('#moreX').onclick=()=>$('#more').classList.remove('on');
+$('#busy').onclick=()=>{if(seq)seq.stop=true};
+function seqBusy(t){const b=$('#busy');b.classList.toggle('tap',!!t);busy(t?t+' (tap to stop)':'')}
+// nine small photos either side of the current moment, to pick the best timing from
+function burst(){
+  if(seq||(job&&job.kind!=='fine'))return;setPlaying(false);
+  const B=P.burst,byDelay=B.mode==='delay'&&P.drops[1].on,n=9,ar=canvas.width/canvas.height,w=Math.round(ar>=1?400:400*ar),h=Math.round(ar>=1?400/ar:400);
+  const t0=time,d0=P.drops[1].delay,frames=[];let i=0;seq={stop:false};
+  const done=()=>{P.drops[1].delay=d0;scene=buildScene(P);time=t0;seq=null;seqBusy('');request();syncClock();if(frames.length)showBurst(frames,byDelay,w,h)};
+  const next=()=>{if(i>=n||seq.stop){done();return}
+    const off=(i-4)*B.step;let v,label;
+    if(byDelay){v=Math.max(0,d0+off);P.drops[1].delay=v;scene=buildScene(P);time=clamp(t0,scene.tMin,scene.tMax);label=tms(v)}
+    else{v=clamp(t0+off,scene.tMin,scene.tMax);time=v;label=(v>=0?'+':'−')+tms(Math.abs(v))}
+    seqBusy('Photo '+(i+1)+' of '+n);
+    startJob('photo',w,h,()=>{frames.push({cv:readCap(w,h),label,v,now:i===4});i++;next()},$('#busy').textContent)};
+  next()}
+function showBurst(frames,byDelay,w,h){
+  const g=el('div','grid9');
+  frames.forEach(f=>{const b=el('button',f.now?'now':'');b.append(f.cv,el('span',null,f.label));
+    b.onclick=()=>{$('#outX').click();if(byDelay){P.drops[1].delay=f.v;changed(1);buildPanel()}else setTime(f.v);save()};g.appendChild(b)});
+  showOut(byDelay?'Burst by drop 2 delay':'Burst by moment',g,[['Save the sheet',()=>{
+    const pad=10,c=document.createElement('canvas');c.width=3*w+4*pad;c.height=3*(h+30)+4*pad;const x=c.getContext('2d');
+    x.fillStyle='#0e0c0b';x.fillRect(0,0,c.width,c.height);x.fillStyle='#ece5da';x.font='500 18px "Avenir Next",system-ui,sans-serif';x.textAlign='center';
+    frames.forEach((f,i)=>{const X=pad+(i%3)*(w+pad),Y=pad+Math.floor(i/3)*(h+30+pad);x.drawImage(f.cv,X,Y);x.fillText(f.label,X+w/2,Y+h+21)});
+    c.toBlob(bl=>give(bl,'Droplet burst.jpg'),'image/jpeg',.92)},1]])}
+// the slow-motion sequence as a video: every frame is rendered first, then played back at a steady rate and recorded
+function clip(){
+  if(seq||(job&&job.kind!=='fine'))return;
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){alert('This browser cannot record video from the app.');return}
+  setPlaying(false);
+  const ar=canvas.width/canvas.height,ev=v=>2*Math.round(v/2),w=ev(ar>=1?640:640*ar),h=ev(ar>=1?640/ar:640),fps=30,t0=time;
+  let end=0;scene.systems.forEach(s=>end=Math.max(end,s.tEnd+50));
+  const a=Math.max(scene.tMin,-15),b=Math.min(scene.tMax,end),n=Math.round(clamp((b-a)*P.speed/1000*fps,45,180)),frames=[];let i=0;seq={stop:false};
+  const quit=()=>{time=t0;seq=null;seqBusy('');request();syncClock()};
+  const next=()=>{if(seq.stop){frames.forEach(im=>URL.revokeObjectURL(im.src));quit();return}
+    if(i>=n){record();return}
+    time=a+(b-a)*i/(n-1);seqBusy('Filming '+Math.round(100*i/n)+'%');
+    startJob('video',w,h,()=>readCap(w,h).toBlob(bl=>{const im=new Image();im.onload=()=>{frames.push(im);i++;next()};im.src=URL.createObjectURL(bl)},'image/jpeg',.9),$('#busy').textContent)};
+  const record=()=>{
+    const rc=document.createElement('canvas');rc.width=w;rc.height=h;const x=rc.getContext('2d');x.drawImage(frames[0],0,0);
+    const mime=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+    let rec;try{rec=new MediaRecorder(rc.captureStream(fps),mime?{mimeType:mime,videoBitsPerSecond:8e6}:{})}catch(e){quit();alert('This browser cannot record video from the app.');return}
+    const parts=[];rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+    rec.onstop=()=>{frames.forEach(im=>URL.revokeObjectURL(im.src));quit();const type=(rec.mimeType||mime||'video/webm').split(';')[0],bl=new Blob(parts,{type});
+      const v=el('video');v.controls=true;v.loop=true;v.playsInline=true;v.muted=true;v.src=URL.createObjectURL(bl);
+      showOut('Clip, '+w+' × '+h,v,[['Save or share',()=>give(bl,'Droplet clip.'+(type.includes('mp4')?'mp4':'webm')),1]]);v.play().catch(()=>{})};
+    seqBusy('');busy('Saving the clip');rec.start();const t1=performance.now();
+    const tick=()=>{const k=Math.floor((performance.now()-t1)/1000*fps);if(k>=n+12){rec.stop();return}x.drawImage(frames[Math.min(k,n-1)],0,0);requestAnimationFrame(tick)};tick()};
+  next()}
+// timings to try on a real drop controller
+function recipe(){
+  const k=P.scale||1,fall=Math.sqrt(2*P.height/G),L=['Droplet Studio recipe','','Rig','  Nozzle height: '+len(P.height)+' above the pool','  Pool depth: '+len(P.depth||20)];
+  const vol=D=>{const d=D*k,v=Math.PI*d*d*d/6;return v<1e4?Math.round(v)+' µL':(v/1e6).toFixed(2)+' L'};
+  if(Math.abs((P.grav||1)-1)>.01)L.push('  Gravity: '+(9.81*P.grav).toFixed(1)+' m/s² (not Earth)');
+  L.push('','Liquid','  Viscosity about '+P.mu+' mPa·s, surface tension about '+P.sigma+' mN/m','','Valves');
+  let ta=0;P.drops.forEach((d,i)=>{if(i&&!d.on)return;if(i)ta+=d.delay;
+    L.push('  Valve '+(i+1)+': '+(i?'opens '+tms(ta)+' after valve 1':'opens first')+'. Drop '+len(d.D)+' across ('+vol(d.D)+')'+(i&&Math.abs(d.x)>.05?', nozzle '+len(Math.abs(d.x))+(d.x>0?' to the right':' to the left'):'')+((d.visc||1)!==1?', viscosity '+mu(d.visc):''))});
+  L.push('','Flash','  Fire '+tms(fall+time)+' after valve 1 opens','  ('+tms(fall)+' of fall, '+(time>=0?'then '+tms(time)+' after':'less '+tms(-time)+' before')+' the first drop lands)','','What the model expects');
+  scene.events.forEach(e=>{if(e.t>.05)L.push('  '+e.label+' '+tms(e.t)+' after the first drop lands')});
+  L.push('','Valve open times are not listed: set each valve to whatever gives the drop size above on your rig. The model is not calibrated to real hardware, so treat these timings as a starting point and adjust a millisecond or two at a time.');
+  return L.join('\n')}
+function openMore(){const l=$('#moreList'),close=()=>$('#more').classList.remove('on'),B=P.burst;l.textContent='';
+  const wide=(g,t,f,pri)=>{const b=el('button','wide'+(pri?' pri':''),t);b.onclick=f;g.appendChild(b)};
+  let g=group(l,'Timing burst');
+  chips(g,{options:[['time','Step the moment'],['delay','Step drop 2 delay']],get:()=>B.mode,set:v=>B.mode=v});
+  slider(g,{label:'Step',min:.1,max:10,step:.1,get:()=>B.step,set:v=>B.step=v,fmt:tms});
+  wide(g,'Take 9 photos',()=>{close();burst()},1);
+  g.appendChild(el('div','note','Nine small photos either side of where you are now. Tap one to go there.'));
+  g=group(l,'Video clip');wide(g,'Film the sequence',()=>{close();clip()});
+  g.appendChild(el('div','note','The whole splash at the current slow-motion speed, up to six seconds. Every frame is rendered at high quality first, so it takes a while.'));
+  g=group(l,'Compare two versions');
+  wide(g,ab?'Stop comparing':'Start comparing A and B',()=>{ab=ab?null:{cur:'A',A:snap(),B:snap()};syncAB();close()});
+  g.appendChild(el('div','note','A and B buttons appear on the picture. Change things on one, then flip between them.'));
+  g=group(l,'Rig recipe');
+  wide(g,'Show the recipe',()=>{close();const t=recipe(),p=el('pre',null,t);
+    showOut('Rig recipe',p,[['Copy',()=>{navigator.clipboard&&navigator.clipboard.writeText(t)}],['Save or share',()=>give(new Blob([t],{type:'text/plain'}),'Droplet recipe.txt'),1]])});
+  g.appendChild(el('div','note','Delays, drop sizes and the flash time for this shot, written out for a real drop controller.'));
+  g=group(l,'Start again');
+  wide(g,'Reset every setting',()=>{if(!confirm('Reset every setting to the starting setup?'))return;close();setPlaying(false);P=JSON.parse(JSON.stringify(DEF));applySetup(1)});
+  $('#more').classList.add('on')}
+$('#moreBtn').onclick=openMore;
 
 /* ---------------------------------------------------------------- start */
 $('#ver').textContent='v'+VERSION;
 window.DS={still(q){const w=canvas.width,h=canvas.height;upload(time);if(q==='live'){liveFrame();return}
-  const Q=QUAL[q],A=target(hq,w,h);tilePass({A,w,h,q:Q,S:(P.flash||0)>.01?Q.mb:1},null);drawPost(A.tex,null,w,h,P.dof>0.02?Q.taps:0);gl.finish()},set P(v){P=v;scene=buildScene(P);},rebuild(){scene=buildScene(P);ticks();},get time(){return time},
-  get P(){return P},get scene(){return scene},setTime,capture,request,applySetup,buildPanel,layout,get job(){return job},get F(){return F}};
+  const Q=QUAL[q],A=target(hq,w,h);tilePass({A,w,h,q:Q,K:P.strobe>1?P.strobe:1,S:(P.flash||0)>.01?Q.mb:1},null);drawPost(A.tex,null,w,h,P.dof>0.02?Q.taps:0);gl.finish()},set P(v){P=v;scene=buildScene(P);},rebuild(){scene=buildScene(P);ticks();},get time(){return time},
+  get P(){return P},get scene(){return scene},setTime,capture,request,applySetup,burst,clip,recipe,get seq(){return seq},get hist(){return[hist.length,hi]},buildPanel,layout,get job(){return job},get F(){return F}};
 if(!gl){$('#fail').style.display='flex'}
 else{
   busy('Setting up the studio');
@@ -1612,6 +1761,8 @@ else{
   syncSpeed();
   if(P.time==null)applySetup(1);else{time=clamp(P.time,scene.tMin,scene.tMax);buildPanel();ticks();layout();syncClock()}
   addEventListener('resize',layout);addEventListener('orientationchange',()=>setTimeout(layout,250));
+  record();
+  if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(!window.__noLoop)requestAnimationFrame(loop);
   },40);
 }

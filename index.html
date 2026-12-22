@@ -193,10 +193,10 @@ precision highp int;
 precision highp sampler2D;
 out vec4 o;
 
-#define NS 3
-#define NL 2
-#define NR 5
-#define ND 3
+#define NS 4
+#define NL 4
+#define NR 8
+#define ND 6
 const float TAU = 6.28318530718;
 
 uniform vec2 uRes;
@@ -235,7 +235,11 @@ uniform float uGlow, uReal, uBgAsp;
 uniform int uPat;
 uniform vec4 uPatP;
 uniform sampler2D uBgTex;
-uniform vec4 uMat;     // type (0 opaque, 1 clear, 2 metal), softness, translucency, dye density
+// one material per liquid: the pool, then drops 1 to 3. Each: type (0 opaque, 1 clear, 2 metal), softness, translucency, dye density
+uniform vec4 uMats[7];
+uniform float uLamM[NL], uDropM[ND];
+float gMat, gM2;
+#define uMat uMats[0]
 uniform vec4 uBasinP;  // inner radius, outer radius, rim height, table height
 uniform vec4 uBasinM;  // F0, metal, pool depth, roughness
 #define ML 4
@@ -268,6 +272,7 @@ float foam(vec2 p) {
 void opU(inout float d, inout vec3 c, float d2, vec3 c2, float k) {
   if (d2 < gS) { gS = d2; gC = c2; }
   float h = clamp(.5 + .5 * (d2 - d) / k, 0., 1.);
+  if (h < .5) gMat = gM2;
   d = mix(d2, d, h) - k * h * (1. - h);
   c = mix(c2, c, h);
 }
@@ -278,7 +283,7 @@ vec3 fromEnv(vec3 d) { return vec3(uEr.x * d.x + uEr.y * d.z, d.y, -uEr.y * d.x 
 float poolH(vec2 xz) {
   float h = 0.;
   if (uWav.x > 0.) h = uWav.x * wav(xz);
-  for (int s = 0; s < NS; s++) {
+  for (int s = uZero; s < NS; s++) {
     if (uSysA[s].y < .5) continue;
     vec2 dd = xz - vec2(uSysA[s].x, uSysZ[s]);
     float r2 = dot(dd, dd);
@@ -288,7 +293,7 @@ float poolH(vec2 xz) {
     h -= cr > 0. ? uDep * tanh(cr / uDep) : cr;
     float l = (rs - uSysB[s].y) / uSysB[s].z;
     h += uSysB[s].x * exp(-l * l);
-    for (int j = 0; j < 2; j++) {
+    for (int j = uZero; j < 2; j++) {
       vec4 rp = uRip[s * 2 + j];
       if (rp.z == 0.) continue;
       float e = (rs - rp.x) / rp.y;
@@ -306,7 +311,7 @@ float wob(vec4 W, float c, float s) {
 }
 vec3 poolCol(vec2 xz) {
   vec3 col = uPool;
-  for (int s = 0; s < NS; s++) {
+  for (int s = uZero; s < NS; s++) {
     if (uSysA[s].y < .5) continue;
     vec2 dd = xz - vec2(uSysA[s].x, uSysZ[s]);
     float Rc = uSysA[s].z;
@@ -329,7 +334,7 @@ float poolTrace(vec3 ro, vec3 rd, float tmax) {
     float hh = p.y - poolH(p.xz);
     if (hh < 0.) {
       float a = pt, b = t, fa = ph, fb = hh;
-      for (int j = 0; j < 5; j++) {
+      for (int j = uZero; j < 5; j++) {
         float m = a + (b - a) * clamp(fa / (fa - fb), .1, .9);
         vec3 q = ro + rd * m;
         float fm = q.y - poolH(q.xz);
@@ -356,7 +361,7 @@ float ringD(vec3 q, int ring) {
   float fi = floor(ang / a + .5);
   float side = (ang - fi * a) >= 0. ? 1. : -1.;
   float d = 1e5;
-  for (int j = 0; j < 2; j++) {
+  for (int j = uZero; j < 2; j++) {
     float id = fi + (j == 0 ? 0. : side);
     int ii = int(mod(id + N, N) + .5);
     if (ii >= int(N + .5)) ii = 0;
@@ -377,7 +382,7 @@ float ringD(vec3 q, int ring) {
       float d2 = length(vec3(pa - ba * h, l.z)) - mix(m.z, m.w, h);
       dd = smin(d1, d2, .16);
     }
-    for (int k = 2; k < 5; k++) {
+    for (int k = 2 + uZero; k < 5; k++) {
       vec4 g = texelFetch(uData, ivec2(ii, row + k), 0);
       if (g.w > 0.) dd = smin(dd, length(l - g.xyz) - g.w, min(.22, g.w * .9));
     }
@@ -391,8 +396,9 @@ float map(vec3 p, out vec3 col) {
   col = uPool;
   float d = (p.y - poolH(p.xz)) * .7;
   gS = 1e9;
+  gMat = 0.; gM2 = 0.;
 
-  for (int s = 0; s < NS; s++) {
+  for (int s = uZero; s < NS; s++) {
     if (uSysA[s].y < .5) continue;
     vec3 q = p - vec3(uSysA[s].x, uSysH[s], uSysZ[s]);
     float rho = length(q.xz);
@@ -412,7 +418,6 @@ float map(vec3 p, out vec3 col) {
       float dc = smin(dw, dr, .25);
       opU(d, col, dc, mix(uPool, sc, .4), .9);
     }
-    if (gRings && uRingBB[s].y > 0.) opU(d, col, ringD(q, s), mix(uPool, sc, .4), .3);
     // jet
     if (uJetB[s].z > .5) {
       vec4 j = uJetA[s];
@@ -439,7 +444,7 @@ float map(vec3 p, out vec3 col) {
     }
   }
 
-  for (int l = 0; l < NL; l++) {
+  for (int l = uZero; l < NL; l++) {
     if (uLamA[l].w < .5) continue;
     vec3 q = p - vec3(uLamA[l].x, uLamA[l].y, uLamZ[l]);
     float rho = length(q.xz);
@@ -476,28 +481,38 @@ float map(vec3 p, out vec3 col) {
         }
         dl = smin(ds, dl, .2);
       }
+      gM2 = uLamM[l];
       opU(d, col, dl, uLamCol[l], .8);
     }
-    if (gRings && uRingBB[NS + l].y > 0.) opU(d, col, ringD(q, NS + l), uLamCol[l], .28);
+  }
+  if (gRings) for (int r = uZero; r < NR; r++) {
+    if (uRingBB[r].y <= 0.) continue;
+    vec3 ax, rc;
+    if (r < NS) { ax = vec3(uSysA[r].x, uSysH[r], uSysZ[r]); rc = mix(uPool, uSysCol[r], .4); gM2 = 0.; }
+    else { int l = r - NS; ax = vec3(uLamA[l].x, uLamA[l].y, uLamZ[l]); rc = uLamCol[l]; gM2 = uLamM[l]; }
+    opU(d, col, ringD(p - ax, r), rc, .29);
   }
 
-  for (int i = 0; i < ND; i++) {
+  for (int i = uZero; i < ND; i++) {
     vec4 dp = uDrop[i];
     if (dp.z <= 0.) continue;
     vec3 q = p - vec3(dp.x, dp.y, uDropZ[i]);
     vec3 r = vec3(dp.z, dp.w, dp.z);
     float k0 = length(q / r), k1 = length(q / (r * r));
     float dd = k0 < 1e-4 ? -min(r.x, r.y) : k0 * (k0 - 1.) / k1;
+    gM2 = uDropM[i];
     opU(d, col, dd, uDropCol[i], .45);
   }
   return d;
 }
 
+vec3 gHitC; float gHitM;
 vec3 calcN(vec3 p) {
   vec3 n = vec3(0.), c;
-  for (int i = uZero; i < 4; i++) {
-    vec3 e = .5773 * (2. * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.);
-    n += e * map(p + .012 * e, c);
+  for (int i = uZero; i < 5; i++) {
+    vec3 e = i < 4 ? .5773 * (2. * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.) : vec3(0.);
+    float v = map(p + .012 * e, c);
+    if (i < 4) n += e * v; else { gHitC = c; gHitM = gMat; }
   }
   return normalize(n);
 }
@@ -515,7 +530,7 @@ float pattern(vec2 g) {
   if (uPat == 4) return smoothstep(-w, w, sin(3.14159 * u.x) * sin(3.14159 * u.y));
   if (uPat == 5) return smoothstep(-w, w, sin(4.4 * length(u)));
   float p = 0.;
-  for (int k = 0; k < 2; k++) {
+  for (int k = uZero; k < 2; k++) {
     vec2 v = u * (.33 + .22 * float(k)) + float(k) * 17.3;
     vec2 id = floor(v), f = fract(v) - .5;
     float hh = h21(id);
@@ -545,7 +560,7 @@ vec3 backdrop(vec3 d) {
 vec3 envLight(vec3 d, float rough) {
   vec3 c = backdrop(d);
   float sf = .035 + rough;
-  for (int i = 0; i < uNL; i++) {
+  for (int i = uZero; i < uNL; i++) {
     float dl = dot(d, uLDir[i]);
     if (dl > 0.01) {
       vec2 uv = vec2(dot(d, uLTx[i]), dot(d, uLTy[i])) / dl;
@@ -559,7 +574,7 @@ vec3 envLight(vec3 d, float rough) {
 }
 vec3 diffuseLight(vec3 ne, float wrap) {
   vec3 d = vec3(0.);
-  for (int i = 0; i < uNL; i++) d += uLDif[i] * max(0., (dot(ne, uLDir[i]) + wrap) / (1. + wrap));
+  for (int i = uZero; i < uNL; i++) d += uLDif[i] * max(0., (dot(ne, uLDir[i]) + wrap) / (1. + wrap));
   return d;
 }
 vec3 ambient(vec3 ne) {
@@ -679,16 +694,20 @@ float shadow(vec3 ro, vec3 rd, float k) {
   return res * res * (3. - 2. * res);
 }
 
-vec3 localOpaque(vec3 p, vec3 n, vec3 rd, vec3 alb, bool hq) {
+vec3 localOpaque(vec3 p, vec3 n, vec3 rd, vec3 alb, bool hq, float sss) {
   vec3 ne = toEnv(n);
   float ao = 1., thin = 0.;
   vec3 c;
   if (hq) {
-    float d1 = map(p + n * .7, c), d2 = map(p + n * 2.2, c);
-    ao = clamp(1. - (.7 - d1) * .45 - (2.2 - d2) * .2, 0., 1.);
+    vec3 dv = vec3(0.);
+    for (int i = uZero; i < 3; i++) {
+      float off = i == 0 ? .7 : i == 1 ? 2.2 : -1.1;
+      float dd = map(p + n * off, c);
+      if (i == 0) dv.x = dd; else if (i == 1) dv.y = dd; else dv.z = dd;
+    }
+    ao = clamp(1. - (.7 - dv.x) * .45 - (2.2 - dv.y) * .2, 0., 1.);
     ao = mix(1., ao, .85);
-    float d3 = map(p - n * 1.1, c);
-    thin = smoothstep(-1., .15, d3);
+    thin = smoothstep(-1., .15, dv.z);
   }
   vec3 dif = vec3(0.);
   for (int i = uZero; i < uNL; i++) {
@@ -701,13 +720,14 @@ vec3 localOpaque(vec3 p, vec3 n, vec3 rd, vec3 alb, bool hq) {
   }
   vec3 lit = alb * (dif * ao + ambient(ne) * (.35 + .65 * ao) + alb * .1);
   vec3 back = envLight(toEnv(rd), .2) + diffuseLight(-ne, .3) * .6;
-  lit += alb * (.3 + .7 * alb) * back * thin * uMat.z * .55;
+  lit += alb * (.3 + .7 * alb) * back * thin * sss * .55;
   return lit;
 }
 
 vec3 render(vec3 ro, vec3 rd, out float depth) {
   vec3 acc = vec3(0.), w = vec3(1.), tint = vec3(1.);
-  float spray = 0., near = 1e9, ha = 0.;
+  float spray = 0., near = 1e9, ha = 0., mIdx = 0.;
+  vec4 Min = uMats[0];
   vec3 nearC = vec3(0.), hc = vec3(0.);
   depth = 600.;
   int mode = 0;
@@ -715,16 +735,19 @@ vec3 render(vec3 ro, vec3 rd, out float depth) {
     vec3 col = uPool;
     if (mode == 2) {
       float t = .08;
-      bool sunk = false;
+      bool sunk = false, inner = false;
       for (int i = uZero; i < 28; i++) {
         vec3 q = ro + rd * t;
-        if (q.y < -.5) { sunk = true; break; }
         float d = -map(q, col);
+        float mx = uMats[int(gMat + .5)].x;
+        if (d > .004 && (mx < .5 || mx > 1.5)) { inner = true; break; }
+        if (q.y < -.5) { sunk = true; break; }
         if (d < .004) break;
         t += max(d, .03);
       }
       vec3 pe = ro + rd * t;
-      vec3 tr = exp(-min(t, 12.) * uMat.w * (1.02 - tint));
+      vec3 tr = exp(-min(t, 12.) * Min.w * (1.02 - tint));
+      if (inner) { vec3 he = toEnv(-rd); acc += w * tr * col * (diffuseLight(he, .5) + ambient(he)); break; }
       if (sunk || t > 38.) { acc += w * tr * floorCol(vec3(pe.x, min(pe.y, 0.), pe.z), normalize(rd + vec3(0., -.4, 0.)), uPool); break; }
       vec3 ne = -calcN(pe);
       vec3 r2 = refract(rd, ne, 1.33);
@@ -751,14 +774,14 @@ vec3 render(vec3 ro, vec3 rd, out float depth) {
     vec3 p, n;
     bool liquid = false, isPool = false;
     if (t > 0.) {
-      p = ro + rd * t; n = calcN(p); map(p, col); liquid = true;
-      isPool = (p.y - poolH(p.xz)) < .12;
+      p = ro + rd * t; n = calcN(p); col = gHitC; liquid = true; mIdx = gHitM;
+      isPool = (p.y - poolH(p.xz)) < .12 && mIdx < .5;
     } else if (tP > 0.) {
       t = tP;
       p = ro + rd * t;
       float e = .04;
       n = normalize(vec3(poolH(p.xz - vec2(e, 0.)) - poolH(p.xz + vec2(e, 0.)), 2. * e, poolH(p.xz - vec2(0., e)) - poolH(p.xz + vec2(0., e))));
-      col = poolCol(p.xz); liquid = true; isPool = true;
+      col = poolCol(p.xz); liquid = true; isPool = true; mIdx = 0.;
     }
     if (mode == 0 && uSoft > 0. && near < 1e8 && !(liquid && !isPool)) {
       // soft edges: a feathered fringe of the liquid's own colour just outside its outline
@@ -778,7 +801,7 @@ vec3 render(vec3 ro, vec3 rd, out float depth) {
       if (mode == 0 && uWav.w > 0.) {
         // spray: a pale mist hanging over the foaming crests the ray has just skimmed
         float mst = 0.;
-        for (int k = 1; k < 5; k++) {
+        for (int k = 1 + uZero; k < 5; k++) {
           vec3 sp = p - rd * (float(k) * 2.2);
           mst += foam(sp.xz) * exp(-max(sp.y - poolH(sp.xz), 0.) / 1.6) * (.45 + 1.1 * vnoise(sp.xz * 2.4 + sp.y * 3. + uWav.y * 3.));
         }
@@ -786,33 +809,34 @@ vec3 render(vec3 ro, vec3 rd, out float depth) {
       }
     }
     vec3 R = reflect(rd, n);
-    if (uMat.x < .5) {
+    vec4 M = uMats[int(mIdx + .5)];
+    if (M.x < .5) {
       float F = .035 + .965 * fr;
-      acc += w * (1. - F) * localOpaque(p, n, rd, col, mode == 0);
-      if (mode == 1) { acc += w * F * envLight(toEnv(R), uMat.y); break; }
+      acc += w * (1. - F) * localOpaque(p, n, rd, col, mode == 0, M.z);
+      if (mode == 1) { acc += w * F * envLight(toEnv(R), M.y); break; }
       w *= F; ro = p + n * .04; rd = R; mode = 1;
-    } else if (uMat.x < 1.5) {
+    } else if (M.x < 1.5) {
       float F = .025 + .975 * fr;
       vec3 rr = refract(rd, n, .752);
       if (mode == 1) {
-        acc += w * ((1. - F) * mix(vec3(1.), col, .5) * envLight(toEnv(rr), .1) + F * envLight(toEnv(R), uMat.y));
+        acc += w * ((1. - F) * mix(vec3(1.), col, .5) * envLight(toEnv(rr), .1) + F * envLight(toEnv(R), M.y));
         break;
       }
       if (isPool) {
-        float sc = max(.55 * (1. - uMat.z), .92 * fo);
+        float sc = max(.55 * (1. - M.z), .92 * fo);
         vec3 ne = toEnv(n);
         acc += w * (1. - F) * mix(floorCol(p, rr, col), col * (diffuseLight(ne, .5) + ambient(ne)), sc);
         w *= F; ro = p + n * .04; rd = R; mode = 1;
       } else {
-        float sc = .55 * (1. - uMat.z);
+        float sc = .55 * (1. - M.z);
         vec3 ne = toEnv(n);
-        acc += w * (F * envLight(toEnv(R), uMat.y) + (1. - F) * sc * col * (diffuseLight(ne, .5) + ambient(ne)));
-        w *= (1. - F) * (1. - sc); tint = col; ro = p - n * .04; rd = rr; mode = 2;
+        acc += w * (F * envLight(toEnv(R), M.y) + (1. - F) * sc * col * (diffuseLight(ne, .5) + ambient(ne)));
+        w *= (1. - F) * (1. - sc); tint = col; Min = M; ro = p - n * .04; rd = rr; mode = 2;
       }
     } else {
       vec3 Fm = col + (1. - col) * fr;
       if (fo > 0.) { vec3 ne = toEnv(n); acc += w * fo * vec3(.93) * (diffuseLight(ne, .5) + ambient(ne)); w *= 1. - fo; }
-      if (mode == 1) { acc += w * Fm * envLight(toEnv(R), uMat.y); break; }
+      if (mode == 1) { acc += w * Fm * envLight(toEnv(R), M.y); break; }
       w *= Fm; ro = p + n * .04; rd = R; mode = 1;
     }
   }
@@ -846,8 +870,8 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.6';
-let G=9.81e-3;const NS=3,NL=2,NR=5,ND=3,ML=4,TEXW=32;
+const VERSION='1.7';
+let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const smooth=(a,b,x)=>{x=clamp((x-a)/(b-a),0,1);return x*x*(3-2*x)};
@@ -858,9 +882,10 @@ const lin=h=>{const n=parseInt(h.slice(1),16);return[(n>>16)&255,(n>>8)&255,n&25
 /* ---------------------------------------------------------------- defaults */
 const DEF={
   height:400,depth:20,grav:1,scale:1,seed:1,strobe:1,strobeGap:8,burst:{mode:'time',step:2},cal:{h:1,t:1},quality:'auto',print:{paper:'off',land:false,sign:''},rand:{all:1,spikes:.5,rim:.3,lean:.25,spray:.5,release:0},
-  drops:[{on:true,D:4.5,delay:0,x:0,visc:1,spray:1,z:0},{on:true,D:4.6,delay:98,x:1.5,visc:1,spray:1,z:0},{on:false,D:4,delay:26,x:0,visc:1,spray:1,z:0}],
+  drops:[{on:true,D:4.5,delay:0,x:0,liq:null,spray:1,z:0},{on:true,D:4.6,delay:98,x:1.5,liq:null,spray:1,z:0},{on:false,D:4,delay:26,x:0,liq:null,spray:1,z:0},
+    {on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0},{on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0},{on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0}],
   mu:12,sigma:45,rho:1000,look:'milk',trans:.5,
-  colors:{pool:'#4fbfae',d1:'#e6f5dc',d2:'#6fa9ea',d3:'#8a80e6',bg:'#30221d',glow:'#6a4a3c',basin:'#0d0e10'},
+  colors:{pool:'#4fbfae',d1:'#e6f5dc',d2:'#6fa9ea',d3:'#8a80e6',d4:'#f2a03a',d5:'#ef6fae',d6:'#f4f1ea',bg:'#30221d',glow:'#6a4a3c',basin:'#0d0e10'},
   basin:'black',glow:.45,
   lights:[
     {on:true,az:-52,el:24,size:.3,shape:'strip',power:1,color:'#ffffff'},
@@ -874,7 +899,8 @@ const DEF={
 let P=JSON.parse(JSON.stringify(DEF));
 function adopt(s){const p=JSON.parse(JSON.stringify(DEF));
   Object.assign(p,s,{colors:Object.assign({},DEF.colors,s.colors),cam:Object.assign({},DEF.cam,s.cam),rand:Object.assign({},DEF.rand,s.rand),bgp:Object.assign({},DEF.bgp,s.bgp),edit:Object.assign({},DEF.edit,s.edit),burst:Object.assign({},DEF.burst,s.burst),cal:Object.assign({},DEF.cal,s.cal),print:Object.assign({},DEF.print,s.print)});
-  p.drops=DEF.drops.map((d,i)=>Object.assign({},d,(s.drops||[])[i]));p.lights=DEF.lights.map((d,i)=>Object.assign({},d,(s.lights||[])[i]));return p}
+  p.drops=DEF.drops.map((d,i)=>Object.assign({},d,(s.drops||[])[i]));
+  p.drops.forEach(d=>{if(d.visc&&d.visc!==1&&!d.liq)d.liq={mu:Math.round(p.mu*d.visc*10)/10,sigma:p.sigma,look:p.look,trans:p.trans};delete d.visc});p.lights=DEF.lights.map((d,i)=>Object.assign({},d,(s.lights||[])[i]));return p}
 try{const s=JSON.parse(localStorage.getItem('dropletStudio.v1')||'null');if(s&&s.drops&&s.lights)P=adopt(s)}catch(e){}
 let saveT=0;
 function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{P.time=time;localStorage.setItem('dropletStudio.v1',JSON.stringify(P))}catch(e){}record()},400)}
@@ -899,16 +925,19 @@ function buildScene(P){
   // scale: the whole rig grows k times. Gravity then dominates surface tension (Weber number rises with k squared,
   // viscosity matters less), so big splashes shatter into finer spray; times stretch with the square root of k.
   const k=P.scale||1,fs=k>=1?Math.max(Math.pow(k,-.3),.35):Math.min(Math.pow(k,-.3),1.6),tk=k>=1?1+1.2*(1-Math.pow(k,-.5)):Math.pow(k,.5);
-  const We=(D,V)=>P.rho*V*V*D*k*k/P.sigma;
-  const Oh=(D,m)=>P.mu*m*1e-3/Math.sqrt(P.rho*P.sigma*1e-3*D*k*1e-3);
+  const We=(D,V,sg)=>P.rho*V*V*D*k*k/sg;
+  const Oh=(D,m,sg)=>m*1e-3/Math.sqrt(P.rho*sg*1e-3*D*k*1e-3);
+  // where two liquids meet, the splash behaves like a blend of them, weighted by how much of each is involved
+  const blend=(a,b,w)=>Math.pow(a,1-w)*Math.pow(b,w);
   const spE=(sp,a)=>clamp(sp*Math.min(a,1)+Math.max(a-1,0)*(1.05-sp),0,1.05);
   const S={U,RS,k,fs,systems:[],lams:[],drops:[],events:[]};
   let ta=0;
   P.drops.forEach((d,i)=>{if(i&&!d.on)return;if(i)ta+=d.delay;const j=k=>2*hash(sd+i*13.7+k*5.1)-1;
-    S.drops.push({i,D:d.D*(1+RS.v*.12*j(1)),x:i?d.x+RS.v*1.2*j(2):0,z:i?(d.z||0)+RS.v*1.2*j(4):0,tA:i?Math.max(ta+RS.v*4*j(3),0):0,visc:d.visc||1,spray:d.spray==null?1:d.spray,fate:null,
-    Tosc:2*Math.PI/Math.sqrt(8*P.sigma*1e-3/(P.rho*Math.pow(d.D*.5e-3,3)))*1000})});
+    S.drops.push({i,D:d.D*(1+RS.v*.12*j(1)),x:i?d.x+RS.v*1.2*j(2):0,z:i?(d.z||0)+RS.v*1.2*j(4):0,tA:i?Math.max(ta+RS.v*4*j(3),0):0,mu:d.liq?d.liq.mu:P.mu,sigma:d.liq?d.liq.sigma:P.sigma,spray:d.spray==null?1:d.spray,fate:null,
+    Tosc:2*Math.PI/Math.sqrt(8*(d.liq?d.liq.sigma:P.sigma)*1e-3/(P.rho*Math.pow(d.D*.5e-3,3)))*1000})});
   const mkSys=d=>{
-    const D=d.D,Fr=U*U/(G*D),oh=Oh(D,Math.pow(d.visc,.4)),dv=1/(1+12*oh),we=We(D,U);
+    if(S.systems.length>=NS){d.fate={type:'feed',sys:S.systems[S.systems.length-1]};S.events.push({t:d.tA,label:'Drop '+(d.i+1)+' lands'});return null}
+    const D=d.D,Fr=U*U/(G*D),mu1=blend(P.mu,d.mu,.4),sg1=blend(P.sigma,d.sigma,.4),oh=Oh(D,mu1,sg1),dv=1/(1+12*oh),we=We(D,U,sg1);
     // a shallow pool cannot open a deep crater: the splash goes up as a taller, thinner crown and the jet is squat or missing
     const dep=P.depth||20,sh=1-smooth(.3,2,dep/D);
     // calibration: measured jet height and peak time, relative to what the model gives on its own
@@ -952,14 +981,14 @@ function buildScene(P){
       if(bottom(d,t)-topZ(cur,t)<=0){let a=prev,b=t;for(let i=0;i<24;i++){const m=(a+b)/2;if(bottom(d,m)-topZ(cur,m)>0)a=m;else b=m}tc=(a+b)/2;break}
       prev=t}
     const dx=d.x-cur.x-(tc===null?0:jetOff(cur,jetZ(cur,tc))),dz=d.z-cur.z,dd=Math.hypot(dx,dz),reach=.5*d.D+.85*cur.rTip;
-    if(tc===null||tc>=cur.tEnd||dd>reach){mkSys(d);return}
+    if(tc===null||tc>=cur.tEnd||dd>reach||S.lams.length>=NL){mkSys(d);return}
     const zcol=jetZ(cur,tc),zc=topZ(cur,tc),gap0=zc-zcol>.4?zc-zcol:0;
     if(cur.bead){if(tc<cur.bead.tp)cur.bead=null;else if(cur.bead.tHit===undefined)cur.bead.tHit=tc}
     const vt=(jetZ(cur,tc+.05)-jetZ(cur,tc-.05))/.1,vd=Math.sqrt(Math.max(U*U-2*G*zc,.1));
-    const Vr=Math.max(vd+vt,.3),we=We(d.D,Vr),oh=Oh(d.D,Math.pow(d.visc,.8)),dv=1/(1+12*oh);
+    const Vr=Math.max(vd+vt,.3),mu2=blend(P.mu,d.mu,.8),sg2=blend(P.sigma,d.sigma,.8),we=We(d.D,Vr,sg2),oh=Oh(d.D,mu2,sg2),dv=1/(1+12*oh);
     const L={tc,sys:cur,D:d.D,ci:d.i,we,dv,sp:smooth(1500,5200,we*Math.pow(oh,-.4)),
       Rmax:d.D*(1.3+.095*Math.sqrt(Math.min(we,2500))+.35*Math.log10(Math.max(we/2500,1)))*Math.pow(dv,.8),
-      te:.4*Math.sqrt(P.rho*Math.pow(d.D,3)*1e-6/P.sigma)*1000*(1+2.5*oh)*tk,amt:d.spray,fs,
+      te:.4*Math.sqrt(P.rho*Math.pow(d.D,3)*1e-6/sg2)*1000*(1+2.5*oh)*tk,amt:d.spray,fs,
       cup:clamp(-.3+1.6*vt/cur.Vj,-.9,1.1),asym:clamp(dd/reach,0,1),th:dd>1e-6?Math.atan2(dz,dx):0,
       zOff:.8*cur.rTip,seed:91.7+d.i*23.9+sd,N:Math.round(clamp((8+16*Math.sqrt(Math.min(we,3000)/700)*dv*dv)*(1+.4*Math.max(d.spray-1,0)),7,28))};
     L.spE=spE(L.sp,d.spray);L.gap0=gap0;L.tg=gap0/1.3;
@@ -1016,7 +1045,7 @@ function satellite(tip,td,vf,t){
 const F={sysA:new Float32Array(NS*4),sysB:new Float32Array(NS*4),rip:new Float32Array(NS*8),crA:new Float32Array(NS*4),crB:new Float32Array(NS*4),
   jetA:new Float32Array(NS*4),jetB:new Float32Array(NS*4),jetC:new Float32Array(NS*4),bead:new Float32Array(NS*4),crW:new Float32Array(NS*4),lamW:new Float32Array(NL*4),sysCol:new Float32Array(NS*3),lamA:new Float32Array(NL*4),lamB:new Float32Array(NL*4),
   lamC:new Float32Array(NL*4),lamE:new Float32Array(NL*4),lamD:new Float32Array(NL*4),lamCol:new Float32Array(NL*3),ringBB:new Float32Array(NR*4),ringP:new Float32Array(NR*4),
-  drop:new Float32Array(ND*4),dropCol:new Float32Array(ND*3),bnd:new Float32Array(4),hr:new Float32Array(2),wav:new Float32Array(4),sysH:new Float32Array(NS),sysZ:new Float32Array(NS),lamZ:new Float32Array(NL),dropZ:new Float32Array(ND),lamDir:new Float32Array(NL*2),data:new Float32Array(TEXW*NR*6*4),info:{}};
+  drop:new Float32Array(ND*4),dropCol:new Float32Array(ND*3),bnd:new Float32Array(4),hr:new Float32Array(2),wav:new Float32Array(4),sysH:new Float32Array(NS),sysZ:new Float32Array(NS),lamZ:new Float32Array(NL),dropZ:new Float32Array(ND),lamM:new Float32Array(NL),dropM:new Float32Array(ND),lamDir:new Float32Array(NL*2),data:new Float32Array(TEXW*NR*6*4),info:{}};
 function dropCol(i){return lin(P.colors['d'+(i+1)])}
 function evalFrame(S,t){
   for(const k in F)if(F[k].fill)F[k].fill(0);
@@ -1112,7 +1141,7 @@ function evalFrame(S,t){
     const film=eta<2.9&&g.fz>0,ringOn=sink>.01&&g.fz>0;
     const fr=.75*rim*smooth(.15,.5,eta)*(1-smooth(2.4,3.2,eta));
     const thin=(.1+.016*L.D)*(1-.4*smooth(1.4,2.8,eta));
-    F.lamA.set([ax,g.yc+lvl(L.sys.x,L.sys.z),g.R,film?3:ringOn?2:1],li*4);F.lamZ[li]=L.sys.z;F.lamDir.set([Math.cos(L.th),Math.sin(L.th)],li*2);
+    F.lamA.set([ax,g.yc+lvl(L.sys.x,L.sys.z),g.R,film?3:ringOn?2:1],li*4);F.lamZ[li]=L.sys.z;F.lamM[li]=L.ci+1;F.lamDir.set([Math.cos(L.th),Math.sin(L.th)],li*2);
     F.lamB.set([g.c2,g.tilt,g.as,0],li*4);
     F.lamC.set([.22*L.D/(1+eta)+.16,thin,tube,fr],li*4);
     F.lamD.set([L.N,.25*L.Rmax+.5,rb,L.Nb],li*4);
@@ -1147,7 +1176,7 @@ function evalFrame(S,t){
       a=d.D/2/Math.sqrt(sy)*sh;b=d.D/2*sy*sh;
       y=(t>d.tA?-(S.U*(t-d.tA))/(1+(t-d.tA)/6):hb)+d.D/2*sy}
     if(a<=.02||b<=.02)return;
-    y+=lvl(d.x,d.z);F.drop.set([x,y,a,b],k*4);F.dropZ[k]=z;F.dropCol.set(dropCol(d.i),k*3);ext(x,a+1,y-b-1,y+b+1,z)});
+    y+=lvl(d.x,d.z);F.drop.set([x,y,a,b],k*4);F.dropZ[k]=z;F.dropM[k]=d.i+1;F.dropCol.set(dropCol(d.i),k*3);ext(x,a+1,y-b-1,y+b+1,z)});
 
   F.hr[0]=hU;F.hr[1]=-hD;
   if(bx1<bx0)F.bnd.set([0,0,0,0]);else{const sp=(P.soft||0)*3.2;F.bnd.set([(bx0+bx1)/2,(bx1-bx0)/2+.5+sp,by0-WA*1.3-sp,by1+WA*1.3+sp])}
@@ -1230,6 +1259,7 @@ function loadBg(src,store){const im=new Image();im.onload=()=>{const k=Math.min(
     request()};im.src=src}
 const BASINS={black:{t:'Black gloss',c:'#0d0e10',f0:.05,metal:0,rough:.02},white:{t:'White ceramic',c:'#e9e6df',f0:.05,metal:0,rough:.05},
   steel:{t:'Brushed steel',c:'#b9bcc0',f0:.6,metal:1,rough:.14},copper:{t:'Copper',c:'#d98a5c',f0:.6,metal:1,rough:.1},custom:{t:'Custom colour',f0:.05,metal:0,rough:.06}};
+const matOf=(look,tr)=>{const lk=LOOKS[look]||LOOKS.milk;return[lk.type,lk.rough,look==='pearl'?.25*tr:tr,.02+.5*(1-tr)*(1-tr)]};
 const LOOKS={milk:{t:'Milk',type:0,rough:.05},pearl:{t:'Gloss paint',type:0,rough:.0},clear:{t:'Clear',type:1,rough:.0},metal:{t:'Liquid metal',type:2,rough:.01}};
 function lightUniforms(){
   const dir=[],tx=[],ty=[],col=[],dif=[],size=[],shk=[];let n=0;
@@ -1259,10 +1289,11 @@ function drawScene(tg,w,h,aa,steps,sh,sc,shg,mb){
   if(mb&&mb.max){gl.enable(gl.BLEND);gl.blendEquation(gl.MAX);gl.blendFunc(gl.ONE,gl.ONE)}
   else if(mb){gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendColor(0,0,0,mb.a);gl.blendFunc(gl.CONSTANT_ALPHA,gl.ONE_MINUS_CONSTANT_ALPHA)}else gl.disable(gl.BLEND);
   gl.uniform2fv(U.uJit,mb&&mb.jit?mb.jit:[0,0]);
-  const cm=camera(),L=lightUniforms(),bs=BASINS[P.basin]||BASINS.black,lk=LOOKS[P.look]||LOOKS.milk;
+  const cm=camera(),L=lightUniforms(),bs=BASINS[P.basin]||BASINS.black,mats=matOf(P.look,P.trans);
+  P.drops.forEach(d=>{const q=d.liq||P;mats.push(...matOf(q.look||P.look,q.trans==null?P.trans:q.trans))});
   gl.uniform2f(U.uRes,w,h);gl.uniform3fv(U.uCam,cm.pos);gl.uniformMatrix3fv(U.uCM,false,cm.m);gl.uniform1f(U.uTan,.2/(P.cam.zoom||1));gl.uniform2fv(U.uEr,cm.er);
   gl.uniform1f(U.uFocus,P.cam.dist+(P.focus||0));gl.uniform1f(U.uSoft,(P.soft||0)*.65);gl.uniform1f(U.uHaze,(P.haze||0)*.85);gl.uniform1f(U.uAper,P.dof*2.2);
-  gl.uniform1i(U.uAA,aa);gl.uniform1i(U.uSteps,steps);gl.uniform1i(U.uZero,0);gl.uniform1i(U.uShSteps,P.shadows>0.02&&lk.type===0?sh:0);gl.uniform1f(U.uShadow,P.shadows);gl.uniform2fv(U.uShG,shg||[.4,.3]);
+  gl.uniform1i(U.uAA,aa);gl.uniform1i(U.uSteps,steps);gl.uniform1i(U.uZero,0);gl.uniform1i(U.uShSteps,P.shadows>0.02&&mats.some((v,i)=>i%4===0&&v===0)?sh:0);gl.uniform1f(U.uShadow,P.shadows);gl.uniform2fv(U.uShG,shg||[.4,.3]);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,dataTex);gl.uniform1i(U.uData,0);
   gl.uniform4fv(U.uSysA,F.sysA);gl.uniform4fv(U.uSysB,F.sysB);gl.uniform4fv(U.uRip,F.rip);gl.uniform4fv(U.uCrA,F.crA);gl.uniform4fv(U.uCrB,F.crB);
   gl.uniform4fv(U.uJetA,F.jetA);gl.uniform4fv(U.uJetB,F.jetB);gl.uniform4fv(U.uJetC,F.jetC);gl.uniform4fv(U.uBead,F.bead);gl.uniform1f(U.uDep,(P.depth||20)*.95);gl.uniform4fv(U.uCrW,F.crW);gl.uniform4fv(U.uLamW,F.lamW);gl.uniform3fv(U.uSysCol,F.sysCol);
@@ -1272,7 +1303,7 @@ function drawScene(tg,w,h,aa,steps,sh,sc,shg,mb){
   const bp=P.bgp,ba=bp.angle*Math.PI/180;gl.uniform1i(U.uPat,Math.max(PATS.indexOf(bp.pat),0));gl.uniform4f(U.uPatP,bp.size,bp.soft,Math.cos(ba),Math.sin(ba));
   gl.uniform1f(U.uReal,P.real||0);gl.uniform1f(U.uBgAsp,bgAsp);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,bgTex);gl.uniform1i(U.uBgTex,1);gl.activeTexture(gl.TEXTURE0);
   gl.uniform3fv(U.uBasin,lin(P.basin==='custom'?P.colors.basin:bs.c));
-  gl.uniform4f(U.uMat,lk.type,lk.rough,P.look==='pearl'?.25*P.trans:P.trans,.02+.5*(1-P.trans)*(1-P.trans));
+  gl.uniform4fv(U.uMats,mats);gl.uniform1fv(U.uLamM,F.lamM);gl.uniform1fv(U.uDropM,F.dropM);
   gl.uniform4f(U.uBasinP,112,116,5,-16);gl.uniform4f(U.uBasinM,bs.f0,bs.metal,P.depth||20,bs.rough);
   gl.uniform1i(U.uNL,L.n);gl.uniform3fv(U.uLDir,L.dir);gl.uniform3fv(U.uLTx,L.tx);gl.uniform3fv(U.uLTy,L.ty);gl.uniform3fv(U.uLCol,L.col);
   gl.uniform3fv(U.uLDif,L.dif);gl.uniform3fv(U.uLSize,L.size);gl.uniform1fv(U.uLShK,L.shk);
@@ -1525,35 +1556,41 @@ const PANES={
     g=group(p,'Drop 1');
     slider(g,{label:'Size',min:2.5,max:7,step:.1,get:()=>P.drops[0].D,set:v=>P.drops[0].D=v,fmt:len,phys:1});
     slider(g,{label:'Spray',min:0,max:2,step:.01,get:()=>P.drops[0].spray==null?1:P.drops[0].spray,set:v=>P.drops[0].spray=v,fmt:pct,phys:1});
-    slider(g,{label:'Viscosity',min:.1,max:10,log:1,raw:1,get:()=>P.drops[0].visc||1,set:v=>P.drops[0].visc=v,fmt:mu,phys:1});
-    [1,2].forEach(k=>{const d=P.drops[k];g=group(p,'Drop '+(k+1));g.head.appendChild(el('span','sp'));
+    [1,2,3,4,5].forEach(k=>{const d=P.drops[k];if(k>2&&!d.on&&!P.drops[k-1].on)return;g=group(p,'Drop '+(k+1));g.head.appendChild(el('span','sp'));
       if(k===1){const b=el('button','chip','Aim at jet peak');b.onclick=()=>{aim();buildPanel()};g.head.appendChild(b)}
       sw(g.head,()=>d.on,v=>{d.on=v;changed(1);buildPanel()},'Drop '+(k+1));
       if(!d.on)return;
       slider(g,{label:'Size',min:2.5,max:7,step:.1,get:()=>d.D,set:v=>d.D=v,fmt:len,phys:1});
       slider(g,{label:'Spray',min:0,max:2,step:.01,get:()=>d.spray==null?1:d.spray,set:v=>d.spray=v,fmt:pct,phys:1});
-      slider(g,{label:'Viscosity',min:.1,max:10,log:1,raw:1,get:()=>d.visc||1,set:v=>d.visc=v,fmt:mu,phys:1});
       slider(g,{label:'Delay after drop '+k,min:0,max:k===1?260:200,step:.5,get:()=>d.delay,set:v=>d.delay=v,fmt:tms,phys:1});
       slider(g,{label:'Left and right',min:-30,max:30,step:.1,get:()=>d.x,set:v=>d.x=v,fmt:v=>(v>0?'+':'')+len(v),phys:1});
       slider(g,{label:'Front and back',min:-30,max:30,step:.1,get:()=>d.z||0,set:v=>d.z=v,fmt:v=>(v>0?'+':'')+len(v),phys:1})});
-    p.appendChild(el('div','note','Delay is the gap between valve openings, as on a drop controller. The two position sliders move that nozzle. A small move makes the drop clip the jet so the splash leans; a move of more than a few millimetres misses it and starts a second splash with its own jet. Each drop can be thicker or thinner than the pool, and throw more or less spray. Scale grows the whole rig: at ×1000 the drops are metres wide, surface tension stops mattering and splashes shatter into finer spray over a longer time.'))},
+    p.appendChild(el('div','note','Delay is the gap between valve openings, as on a drop controller. Switch a drop on and the next one appears, up to six. The two position sliders move that nozzle. A small move makes the drop clip the jet so the splash leans; a move of more than a few millimetres misses it and starts a second splash with its own jet. Each drop can throw more or less spray, and can be a different liquid from the pool: choose it on the Liquid tab. Scale grows the whole rig: at ×1000 the drops are metres wide, surface tension stops mattering and splashes shatter into finer spray over a longer time.'))},
   Liquid(p){
-    let g=group(p,'Liquid');
-    chips(g,{options:LIQUIDS.map(l=>[l[0],l[0]]),get:()=>{const l=LIQUIDS.find(l=>l[1]===P.mu&&l[2]===P.sigma);return l?l[0]:''},set:v=>{const l=LIQUIDS.find(l=>l[0]===v);P.mu=l[1];P.sigma=l[2];syncRows()},phys:1});
-    slider(g,{label:'Pool viscosity',min:1,max:300,log:1,get:()=>P.mu,set:v=>P.mu=v,fmt:v=>v+' mPa·s',phys:1});
-    slider(g,{label:'Surface tension',min:20,max:75,step:1,get:()=>P.sigma,set:v=>P.sigma=v,fmt:v=>v+' mN/m',phys:1});
-    g=group(p,'Surface');
-    slider(g,{label:'Waves',min:0,max:1,step:.01,get:()=>P.waves||0,set:v=>P.waves=v,fmt:v=>v<.02?'Calm':(v<.35?'Ripples ':v<.65?'Chop ':'Swell ')+Math.round(v*100)+'%'});
+    const sel=P.liqSel&&(P.liqSel===1||P.drops[P.liqSel-1].on)?P.liqSel:0,d=sel?P.drops[sel-1]:null;
+    // a drop with no liquid of its own follows the pool; changing anything gives it its own
+    const cur=()=>d?(d.liq||P):P,own=()=>{if(d&&!d.liq)d.liq={mu:P.mu,sigma:P.sigma,look:P.look,trans:P.trans};return d?d.liq:P};
+    let g=group(p,'Which liquid');
+    chips(g,{options:[[0,'Pool']].concat(P.drops.map((q,i)=>!i||q.on?[i+1,'Drop '+(i+1)]:null).filter(Boolean)),get:()=>sel,set:v=>P.liqSel=+v,rebuild:1});
+    g=group(p,d?'Drop '+sel+' liquid':'Pool liquid');
+    const opts=LIQUIDS.map(l=>[l[0],l[0]]);if(d)opts.unshift(['same','Same as pool']);
+    chips(g,{options:opts,get:()=>{if(d&&!d.liq)return'same';const c=cur(),l=LIQUIDS.find(l=>l[1]===c.mu&&l[2]===c.sigma);return l?l[0]:''},
+      set:v=>{if(v==='same')d.liq=null;else{const l=LIQUIDS.find(l=>l[0]===v),o=own();o.mu=l[1];o.sigma=l[2]}syncRows()},phys:1});
+    slider(g,{label:'Viscosity',min:1,max:300,log:1,get:()=>cur().mu,set:v=>{own().mu=v;syncRows()},fmt:v=>v+' mPa·s',phys:1});
+    slider(g,{label:'Surface tension',min:20,max:75,step:1,get:()=>cur().sigma,set:v=>{own().sigma=v;syncRows()},fmt:v=>v+' mN/m',phys:1});
     g=group(p,'Look');
-    chips(g,{options:Object.keys(LOOKS).map(k=>[k,LOOKS[k].t]),get:()=>P.look,set:v=>P.look=v});
-    slider(g,{label:'Translucency',min:0,max:1,step:.01,get:()=>P.trans,set:v=>P.trans=v,fmt:pct});
-    p.appendChild(el('div','note','Thin liquids throw tall, thin jets and spiky crowns that shed beads. Thicker liquids give shorter, fatter jets and smooth umbrellas.'))},
+    chips(g,{options:Object.keys(LOOKS).map(k=>[k,LOOKS[k].t]),get:()=>cur().look,set:v=>{own().look=v;syncRows()}});
+    slider(g,{label:'Translucency',min:0,max:1,step:.01,get:()=>cur().trans,set:v=>{own().trans=v;syncRows()},fmt:pct});
+    if(!d){g=group(p,'Surface');
+      slider(g,{label:'Waves',min:0,max:1,step:.01,get:()=>P.waves||0,set:v=>P.waves=v,fmt:v=>v<.02?'Calm':(v<.35?'Ripples ':v<.65?'Chop ':'Swell ')+Math.round(v*100)+'%'})}
+    p.appendChild(el('div','note',d?'This drop can be a different liquid and a different look from the pool, for example a clear water drop into milk. Its own liquid shapes the cap it makes on the jet; the first splash and the jet are a blend of it and the pool. The colour is set on the Colour tab.'
+      :'Thin liquids throw tall, thin jets and spiky crowns that shed beads. Thicker liquids give shorter, fatter jets and smooth umbrellas. Each drop follows the pool unless you give it a liquid of its own.'))},
   Colour(p){
     let g=group(p,'Palettes');
     chips(g,{options:Object.keys(PALETTES).map(k=>[k,k]),set:v=>{Object.assign(P.colors,PALETTES[v]);syncRows()}});
     g=group(p,'Liquids');let c=el('div','cols');g.appendChild(c);
     colour(c,'Pool',()=>P.colors.pool,v=>P.colors.pool=v);
-    [1,2,3].forEach(k=>colour(c,'Drop '+k,()=>P.colors['d'+k],v=>P.colors['d'+k]=v));
+    P.drops.forEach((q,i)=>{const k=i+1;if(k<=3||q.on)colour(c,'Drop '+k,()=>P.colors['d'+k],v=>P.colors['d'+k]=v)});
     g=group(p,'Backdrop');c=el('div','cols');g.appendChild(c);
     colour(c,'Backdrop',()=>P.colors.bg,v=>P.colors.bg=v);
     colour(c,'Second colour',()=>P.colors.glow,v=>P.colors.glow=v);
@@ -1668,7 +1705,7 @@ const SETUPS=[
 ];
 function applySetup(i){
   const[,,patch,when,frac]=SETUPS[i];
-  const keep={cal:P.cal,quality:P.quality,print:P.print,depth:P.depth,strobe:P.strobe,strobeGap:P.strobeGap,burst:P.burst,scale:P.scale,soft:P.soft,haze:P.haze,flash:P.flash,focus:P.focus,edit:P.edit,waves:P.waves,real:P.real,bgp:P.bgp,grav:P.grav,rand:P.rand,seed:P.seed,colors:P.colors,lights:P.lights,basin:P.basin,look:P.look,trans:P.trans,glow:P.glow,shadows:P.shadows,aspect:P.aspect,photo:P.photo,format:P.format,tab:P.tab,light:P.light,speed:P.speed,dof:P.dof,vig:P.vig};
+  const keep={liqSel:P.liqSel,cal:P.cal,quality:P.quality,print:P.print,depth:P.depth,strobe:P.strobe,strobeGap:P.strobeGap,burst:P.burst,scale:P.scale,soft:P.soft,haze:P.haze,flash:P.flash,focus:P.focus,edit:P.edit,waves:P.waves,real:P.real,bgp:P.bgp,grav:P.grav,rand:P.rand,seed:P.seed,colors:P.colors,lights:P.lights,basin:P.basin,look:P.look,trans:P.trans,glow:P.glow,shadows:P.shadows,aspect:P.aspect,photo:P.photo,format:P.format,tab:P.tab,light:P.light,speed:P.speed,dof:P.dof,vig:P.vig};
   P=Object.assign(JSON.parse(JSON.stringify(DEF)),keep);patch(P);scene=buildScene(P);
   if(frac){const s=scene.systems[0],U=scene.U,tp=s.tJ+frac*s.Vj/s.ge,z=jetZ(s,s.t0+tp);P.drops[1].delay=Math.round((tp+(-U+Math.sqrt(U*U+2*G*Math.max(z,0)))/G)*2)/2;scene=buildScene(P)}
   time=clamp(when(scene),scene.tMin,scene.tMax);ticks();buildPanel();layout();syncClock();save()}
@@ -1768,9 +1805,9 @@ function recipe(){
   const k=P.scale||1,fall=Math.sqrt(2*P.height/G),L=['Droplet Studio recipe','','Rig','  Nozzle height: '+len(P.height)+' above the pool','  Pool depth: '+len(P.depth||20)];
   const vol=D=>{const d=D*k,v=Math.PI*d*d*d/6;return v<1e4?Math.round(v)+' µL':(v/1e6).toFixed(2)+' L'};
   if(Math.abs((P.grav||1)-1)>.01)L.push('  Gravity: '+(9.81*P.grav).toFixed(1)+' m/s² (not Earth)');
-  L.push('','Liquid','  Viscosity about '+P.mu+' mPa·s, surface tension about '+P.sigma+' mN/m','','Valves');
+  L.push('','Pool liquid','  Viscosity about '+P.mu+' mPa·s, surface tension about '+P.sigma+' mN/m','','Valves');
   let ta=0;P.drops.forEach((d,i)=>{if(i&&!d.on)return;if(i)ta+=d.delay;
-    L.push('  Valve '+(i+1)+': '+(i?'opens '+tms(ta)+' after valve 1':'opens first')+'. Drop '+len(d.D)+' across ('+vol(d.D)+')'+(i&&Math.abs(d.x)>.05?', nozzle '+len(Math.abs(d.x))+(d.x>0?' to the right':' to the left'):'')+(i&&Math.abs(d.z||0)>.05?', '+len(Math.abs(d.z))+(d.z>0?' toward the camera':' away from the camera'):'')+((d.visc||1)!==1?', viscosity '+mu(d.visc):''))});
+    L.push('  Valve '+(i+1)+': '+(i?'opens '+tms(ta)+' after valve 1':'opens first')+'. Drop '+len(d.D)+' across ('+vol(d.D)+')'+(i&&Math.abs(d.x)>.05?', nozzle '+len(Math.abs(d.x))+(d.x>0?' to the right':' to the left'):'')+(i&&Math.abs(d.z||0)>.05?', '+len(Math.abs(d.z))+(d.z>0?' toward the camera':' away from the camera'):'')+(d.liq?', its own liquid: '+d.liq.mu+' mPa·s, '+d.liq.sigma+' mN/m':''))});
   L.push('','Flash','  Fire '+tms(fall+time)+' after valve 1 opens','  ('+tms(fall)+' of fall, '+(time>=0?'then '+tms(time)+' after':'less '+tms(-time)+' before')+' the first drop lands)','','What the model expects');
   scene.events.forEach(e=>{if(e.t>.05)L.push('  '+e.label+' '+tms(e.t)+' after the first drop lands')});
   if(P.cal&&(P.cal.h!==1||P.cal.t!==1))L.push('','Calibrated to your rig: jet height × '+P.cal.h.toFixed(2)+', timing × '+P.cal.t.toFixed(2)+'.');
@@ -1792,7 +1829,7 @@ function showPhoto(r){const box=el('div'),im=el('img','big');im.src=r.img;im.alt
     ['Share',async()=>give(await (await fetch(r.img)).blob(),'Droplet photo.jpg')],['Use this setup',()=>{$('#outX').click();loadSetup(r.p)},1]])}
 // match the model to a real rig from two measurements of a single drop
 function openCal(){
-  const k=P.scale||1,one=JSON.parse(JSON.stringify(P));one.cal={h:1,t:1};one.drops[1].on=false;one.drops[2].on=false;
+  const k=P.scale||1,one=JSON.parse(JSON.stringify(P));one.cal={h:1,t:1};one.drops.forEach((q,i)=>{if(i)q.on=false});
   const s0=buildScene(one).systems[0];scene=buildScene(P);
   const mh=s0.zPk*k,mt=(s0.tPk-s0.t0)*Math.sqrt(k),c=P.cal||{h:1,t:1},box=el('div');
   box.appendChild(el('p',null,'Shoot a single drop on your real rig with this liquid, drop size and nozzle height. Measure how tall the jet gets, and how long after the drop lands it gets there. Enter both and the model is stretched to match.'));

@@ -71,6 +71,10 @@ header h1{white-space:nowrap;overflow:hidden}
 #cap{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);font:500 12px var(--ui);color:var(--bone);background:#0e0c0bb8;padding:4px 9px;border-radius:10px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #cap:empty{display:none}
 #ab.on~#cap{left:92px;max-width:calc(100% - 100px)}
+#fl{position:absolute;right:8px;bottom:8px;display:none;font:500 12px var(--ui);color:var(--ink);background:var(--flash);padding:4px 9px;border-radius:10px;white-space:nowrap}
+#fl.on{display:block}
+#fl.on~#cap{max-width:calc(100% - 104px)}
+#ab.on~#fl.on~#cap{max-width:calc(100% - 188px)}
 #speed{flex:none;height:42px;padding:0 8px;border-radius:21px;background:var(--raise);font:500 13px var(--num);min-width:48px}
 #shutter{flex:none;width:46px;height:46px;border-radius:23px;border:3px solid var(--flash);display:grid;place-items:center}
 #shutter i{width:32px;height:32px;border-radius:16px;background:var(--flash);display:block;transition:transform .1s}
@@ -195,6 +199,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:13px;ba
       <canvas id="rig" aria-label="Rig overview"></canvas>
       <div id="busy"></div>
       <div id="ab"><button>A</button><button>B</button></div>
+      <button id="fl"></button>
       <div id="cap"></div>
     </div>
   </div>
@@ -954,7 +959,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.18';
+const VERSION='1.19';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -1589,7 +1594,8 @@ function present(){
 function liveFrame(){
   const cw=canvas.width,ch=canvas.height,lw=Math.max(64,Math.round(cw*scale)),lh=Math.max(64,Math.round(ch*scale));
   target(lo,cw,ch);upload(time);
-  const eco=P.quality==='save';drawScene(lo,lw,lh,1,eco?56:QUAL.live.steps,eco?0:QUAL.live.sh,null,QUAL.live.g);
+  const eco=P.quality==='save',K=P.strobe>1?P.strobe:1;
+  for(let i=0;i<K;i++){if(K>1)upload(time-(K-1-i)*P.strobeGap);drawScene(lo,lw,lh,1,eco?56:QUAL.live.steps,eco?0:QUAL.live.sh,null,QUAL.live.g,i?{max:1}:null)}
   last={k:'live',taps:P.dof>0.02?QUAL.live.taps:0,uv:[lw/cw,lh/ch]};hold=3;present()}
 // tiled high quality pass, a few tiles per frame so the phone never stalls
 // flash blur: the flash stays lit for a moment, so the frame is an average of several instants
@@ -1707,8 +1713,10 @@ function syncClock(){
   const c=$('#clock'),f=(time-scene.tMin)/(scene.tMax-scene.tMin);
   let ev='',hit=null;for(const e of scene.events)if(e.t<=time+.05){ev=e;if(e.hit)hit=e}
   if(ev&&ev.pk&&hit&&time<hit.until)ev=hit;ev=ev?ev.label:'';
-  ev=ev||'Drop 1 falling';c.textContent=(time>=0?'+':'−')+tms(Math.abs(time));$('#cap').textContent=ev;canvas.setAttribute('aria-label','The splash: '+ev);$('#track').setAttribute('aria-valuetext',c.textContent+', '+ev);
+  ev=ev||'Drop 1 falling';c.textContent=(time>=0?'+':'−')+tms(Math.abs(time));$('#cap').textContent=ev;{const fl=$('#fl'),k=P.strobe>1?P.strobe:0;fl.classList.toggle('on',!!k);if(k)fl.textContent=k+' flashes'}canvas.setAttribute('aria-label','The splash: '+ev);$('#track').setAttribute('aria-valuetext',c.textContent+', '+ev);
   $('#track .fill').style.width=(f*100)+'%';$('#track .thumb').style.left=(f*100)+'%';drawRig()}
+$('#fl').onclick=()=>{if(locked())return;P.tab='Camera';$('#app').classList.remove('folded');buildPanel();layout();save();
+  const h=[...document.querySelectorAll('#panel h3,#panel .gh,#panel .group>div:first-child')].find(e=>e.textContent.trim()==='Flash');if(h)h.scrollIntoView({block:'start'})};
 function ticks(){
   const tr=$('#track');tr.querySelectorAll('.tick').forEach(n=>n.remove());
   scene.events.forEach(e=>{const d=document.createElement('div');d.className='tick'+(e.hit?' hit':'')+(e.miss?' miss':'');if(e.di!==undefined&&!e.miss)d.style.background=P.colors['d'+(e.di+1)];d.style.left=(100*(e.t-scene.tMin)/(scene.tMax-scene.tMin))+'%';tr.insertBefore(d,tr.querySelector('.thumb'))})}
@@ -1974,7 +1982,7 @@ const PANES={
     slider(g,{label:'Flashes',min:1,max:6,step:1,get:()=>P.strobe||1,set:v=>P.strobe=v,fmt:v=>v<2?'Single':v+' flashes'});
     slider(g,{label:'Flash gap',min:1,max:40,step:.5,get:()=>P.strobeGap,set:v=>P.strobeGap=v,fmt:tms});
     slider(g,{label:'Flash blur',min:0,max:2,step:.02,get:()=>P.flash||0,set:v=>P.flash=v,fmt:v=>v<.01?'Off':tms(v)});
-    hint(g,'Several flashes show successive moments in one frame; flash blur smears fast movement as a longer flash would. Both appear once the picture settles, and in photos.');
+    hint(g,'Several flashes show successive moments in one frame; flash blur smears fast movement as a longer flash would. The flashes show all the time; the blur appears once the picture settles, and in photos.');
     g=group(p,'Frame');
     chips(g,{options:[['4:5','4:5'],['3:4','3:4'],['1:1','1:1'],['16:9','16:9'],['fill','Fill']],get:()=>P.aspect,set:v=>{P.aspect=v;layout()}});
     hint(g,'On the picture: drag to orbit, pinch to zoom, slide two fingers to move the aim. Photo size, print size and quality are in Tools.')},

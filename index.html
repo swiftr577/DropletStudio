@@ -954,7 +954,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.15';
+const VERSION='1.16';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -1612,11 +1612,27 @@ function stepJob(){
   const hh=Math.min(j.th*4,j.h-j.y);drawPost(j.A.tex,capB.fbo,j.w,j.h,P.dof>0.02?j.q.taps:0,[0,j.y,j.w,hh]);j.y+=hh;gl.flush();
   if(j.y>=j.h){job=null;if(!j.label)busy('');try{j.done()}catch(e){if(seq&&seq.abort)seq.abort();busy('')}lock()}}
 let glLost=false,glLostT=0,glResets=0;
+// Drawing is asynchronous: the page can ask for frames faster than a phone can paint them, and then the picture on screen
+// falls further and further behind the clock. So a marker is put in the queue after each frame, and no new frame is asked for
+// until that marker has been reached. The picture is then never more than one frame behind, and the frame rate that drives the
+// playback resolution is the phone's real one.
+let fence=null,fenceT0=0,fenceTime=0,shownT=0,playTs=0,skip=0;
+function gpuBusy(){
+  if(!fence)return false;
+  let st;try{st=gl.clientWaitSync(fence,0,0)}catch(e){st=gl.WAIT_FAILED}
+  if(st===gl.TIMEOUT_EXPIRED&&performance.now()-fenceT0<2000)return true;
+  try{gl.deleteSync(fence)}catch(e){}fence=null;shownT=fenceTime;return false}
+function mark(){
+  try{if(fence)gl.deleteSync(fence);fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()}catch(e){fence=null}
+  fenceT0=performance.now();fenceTime=time}
 function loop(ts){
   requestAnimationFrame(loop);
   if(glLost)return;
-  const dt=Math.min(ts-lastTs,100);lastTs=ts;
+  lastTs=ts;
+  if(gpuBusy())return;
   if(playing){
+    if(P.quality==='save'&&(skip^=1))return;
+    const dt=Math.min(ts-playTs,100);playTs=ts;
     time+=dt/P.speed;
     if(time>=scene.tMax){time=scene.tMax;setPlaying(false)}
     ema+=(dt-ema)*.15;
@@ -1625,11 +1641,10 @@ function loop(ts){
       if(ema>21.5&&scale>lo2){ceil=scale*.97;scale=Math.max(lo2,scale*.86)}
       else if(ema<17.6&&scale<Math.min(hi2,ceil)){scale=Math.min(hi2,ceil,scale*1.05)}
       if(fcount%600===0)ceil=Math.min(1,ceil*1.1)}
-    if(P.quality==='save'&&(fcount&1)){idleT=ts;return}
-    syncClock();liveFrame();idleT=ts;return}
-  if(job&&job.kind!=='fine'){stepJob();return}
-  if(dirty){dirty=false;liveFrame();idleT=ts;syncClock();return}
-  if(job){stepJob();return}
+    syncClock();liveFrame();mark();idleT=ts;return}
+  if(job&&job.kind!=='fine'){stepJob();mark();return}
+  if(dirty){dirty=false;liveFrame();mark();idleT=ts;syncClock();return}
+  if(job){stepJob();mark();return}
   if(idleT&&ts-idleT>260&&!interacting){idleT=0;startJob('fine',canvas.width,canvas.height)}
 }
 function layout(){
@@ -1685,7 +1700,10 @@ $('#shutter').onclick=capture;
 
 /* ---------------------------------------------------------------- transport */
 const PLAY='M7 4.5v15l12.5-7.5z',PAUSE='M6.500 5h4v14h-4zM13.500 5h4v14h-4z';
-function setPlaying(v){if(v&&time>=scene.tMax-.01)time=scene.tMin;playing=v;$('#playIco').setAttribute('d',v?PAUSE:PLAY);$('#play').setAttribute('aria-label',v?'Pause':'Play');if(!v){request();save()}}
+function setPlaying(v){if(v&&time>=scene.tMax-.01)time=scene.tMin;
+  if(v&&!playing)playTs=lastTs;
+  if(!v&&playing&&fence&&time<scene.tMax)time=clamp(shownT,scene.tMin,scene.tMax);
+  playing=v;$('#playIco').setAttribute('d',v?PAUSE:PLAY);$('#play').setAttribute('aria-label',v?'Pause':'Play');if(!v){request();save()}}
 function setTime(t){time=clamp(t,scene.tMin,scene.tMax);request();syncClock()}
 function syncClock(){
   const c=$('#clock'),f=(time-scene.tMin)/(scene.tMax-scene.tMin);
@@ -2248,7 +2266,7 @@ else{
   busy('Setting up the studio');
   let ready=false;Object.defineProperty(window.DS,'ready',{get:()=>ready});
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(seq&&seq.abort)seq.abort();job=null;lock();setPlaying(false);
-    glLost=true;busy('The picture is restarting');clearTimeout(glLostT);
+    glLost=true;fence=null;busy('The picture is restarting');clearTimeout(glLostT);
     glLostT=setTimeout(()=>{if(glLost){const b=$('#busy');b.textContent='The picture stopped. Tap here to restart';b.classList.add('on','tap')}},3000)});
   // going to the background: keep the latest settings, and give up a burst or clip, which cannot run unseen
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(seq)seq.stop=true;saveNow()}else if(gl.isContextLost()&&!glLost)canvas.dispatchEvent(new Event('webglcontextlost'));else request()});

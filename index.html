@@ -954,7 +954,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.14';
+const VERSION='1.15';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -1441,24 +1441,26 @@ const canvas=$('#gl');
 const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,stencil:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
 const VS='#version 300 es\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.-1.,0.,1.);}';
 const POST=`#version 300 es
-precision highp float;out vec4 o;uniform sampler2D uTex;uniform vec2 uRes;uniform float uMaxR,uVig,uReal,uSeed,uEV,uCon,uSat;uniform vec3 uWB;uniform int uTaps;
+precision highp float;out vec4 o;uniform sampler2D uTex;uniform vec2 uSc;
+#define TX(p) texture(uTex,min((p)*uSc,uSc-.5/vec2(textureSize(uTex,0))))
+uniform vec2 uRes;uniform float uMaxR,uVig,uReal,uSeed,uEV,uCon,uSat;uniform vec3 uWB;uniform int uTaps;
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-void main(){vec2 uv=gl_FragCoord.xy/uRes;vec4 c0=texture(uTex,uv);float r0=c0.a*uMaxR;vec3 acc=c0.rgb*c0.rgb;float ws=1.;
+void main(){vec2 uv=gl_FragCoord.xy/uRes;vec4 c0=TX(uv);float r0=c0.a*uMaxR;vec3 acc=c0.rgb*c0.rgb;float ws=1.;
  float asp=uRes.y/uRes.x;float rot=ign(gl_FragCoord.xy)*6.2831853;
  if(r0>.0006){
   for(int i=0;i<uTaps;i++){float fi=float(i)+.5;float rr=sqrt(fi/float(uTaps))*r0;float th=fi*2.39996323+rot;
-   vec4 s=texture(uTex,uv+vec2(cos(th)*asp,sin(th))*rr);float w=clamp(1.5*s.a*uMaxR/max(rr,1e-5)-.5,0.,1.)+.002;acc+=s.rgb*s.rgb*w;ws+=w;}}
+   vec4 s=TX(uv+vec2(cos(th)*asp,sin(th))*rr);float w=clamp(1.5*s.a*uMaxR/max(rr,1e-5)-.5,0.,1.)+.002;acc+=s.rgb*s.rgb*w;ws+=w;}}
  vec3 c=sqrt(acc/ws);vec2 q=uv-.5;
  if(uReal>0.){
   vec2 px=(.7+.9*uReal)/uRes;
-  vec3 s4=texture(uTex,uv+px).rgb+texture(uTex,uv-px).rgb+texture(uTex,uv+vec2(px.x,-px.y)).rgb+texture(uTex,uv+vec2(-px.x,px.y)).rgb;
+  vec3 s4=TX(uv+px).rgb+TX(uv-px).rgb+TX(uv+vec2(px.x,-px.y)).rgb+TX(uv+vec2(-px.x,px.y)).rgb;
   c=mix(c,s4*.25,.5*uReal*(1.-smoothstep(0.,.004,r0)));
   vec3 g=vec3(0.);
-  for(int i=0;i<12;i++){float fi=float(i)+.5;float rr=sqrt(fi/12.)*.028;float th=fi*2.39996323+rot;g+=max(texture(uTex,uv+vec2(cos(th)*asp,sin(th))*rr).rgb-.7,0.);}
+  for(int i=0;i<12;i++){float fi=float(i)+.5;float rr=sqrt(fi/12.)*.028;float th=fi*2.39996323+rot;g+=max(TX(uv+vec2(cos(th)*asp,sin(th))*rr).rgb-.7,0.);}
   c+=g/12.*uReal*vec3(1.5,1.25,1.05);
   float ca=.014*uReal*dot(q,q);
-  c.r+=(texture(uTex,.5+q*(1.+ca)).r-c0.r)*.8;c.b+=(texture(uTex,.5+q*(1.-ca)).b-c0.b)*.8;
+  c.r+=(TX(.5+q*(1.+ca)).r-c0.r)*.8;c.b+=(TX(.5+q*(1.-ca)).b-c0.b)*.8;
   c=clamp(c,0.,1.);c=mix(c,c*c*(3.-2.*c),.16*uReal)+.014*uReal*(1.-c);}
  vec3 l=pow(max(c,0.),vec3(2.2))*uWB*uEV;if(uEV>1.001)l=mix(l,.85+.15*tanh((l-.85)/.15),step(.85,l));
  c=pow(clamp(l,0.,1.),vec3(1./2.2));c=(c-.5)*uCon+.5;c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,uSat);
@@ -1562,11 +1564,11 @@ function drawScene(tg,w,h,aa,steps,sh,sc,shg,mb){
   gl.uniform1i(U.uNL,L.n);gl.uniform3fv(U.uLDir,L.dir);gl.uniform3fv(U.uLTx,L.tx);gl.uniform3fv(U.uLTy,L.ty);gl.uniform3fv(U.uLCol,L.col);
   gl.uniform3fv(U.uLDif,L.dif);gl.uniform3fv(U.uLSize,L.size);gl.uniform1fv(U.uLShK,L.shk);
   gl.drawArrays(gl.TRIANGLES,0,3)}
-function drawPost(tex,fbo,w,h,taps,sc){
+function drawPost(tex,fbo,w,h,taps,sc,uvs){
   gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,w,h);
   if(sc){gl.enable(gl.SCISSOR_TEST);gl.scissor(sc[0],sc[1],sc[2],sc[3])}else gl.disable(gl.SCISSOR_TEST);
   gl.disable(gl.BLEND);gl.useProgram(progP);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(UP.uTex,0);
-  gl.uniform2f(UP.uRes,w,h);gl.uniform1f(UP.uMaxR,.02);gl.uniform1f(UP.uVig,P.vig);gl.uniform1i(UP.uTaps,taps);
+  gl.uniform2f(UP.uRes,w,h);gl.uniform2fv(UP.uSc,uvs||[1,1]);gl.uniform1f(UP.uMaxR,.02);gl.uniform1f(UP.uVig,P.vig);gl.uniform1i(UP.uTaps,taps);
   {const E=P.edit,r=1+.3*E.warm,g=1-.2*E.tint,b=1-.3*E.warm,n=.3*r+.59*g+.11*b;gl.uniform3f(UP.uWB,r/n,g/n,b/n);gl.uniform1f(UP.uEV,Math.pow(2,E.ev));
    gl.uniform1f(UP.uCon,E.con>=0?1+E.con*.8:1+E.con*.6);gl.uniform1f(UP.uSat,1+E.sat)}gl.uniform1f(UP.uReal,P.real||0);gl.uniform1f(UP.uSeed,playing?(performance.now()%1000)*.37:3.1);
   gl.drawArrays(gl.TRIANGLES,0,3)}
@@ -1581,8 +1583,8 @@ const locked=()=>!!(seq||(job&&job.kind!=='fine'));
 function lock(){$('#app').classList.toggle('lock',locked())}
 function liveFrame(){
   const cw=canvas.width,ch=canvas.height,lw=Math.max(64,Math.round(cw*scale)),lh=Math.max(64,Math.round(ch*scale));
-  target(lo,lw,lh);upload(time);
-  const eco=P.quality==='save';drawScene(lo,lw,lh,1,eco?56:QUAL.live.steps,eco?0:QUAL.live.sh,null,QUAL.live.g);drawPost(lo.tex,null,cw,ch,P.dof>0.02?QUAL.live.taps:0)}
+  target(lo,cw,ch);upload(time);
+  const eco=P.quality==='save';drawScene(lo,lw,lh,1,eco?56:QUAL.live.steps,eco?0:QUAL.live.sh,null,QUAL.live.g);drawPost(lo.tex,null,cw,ch,P.dof>0.02?QUAL.live.taps:0,null,[lw/cw,lh/ch])}
 // tiled high quality pass, a few tiles per frame so the phone never stalls
 // flash blur: the flash stays lit for a moment, so the frame is an average of several instants
 function tilePass(j,sc){
@@ -1609,8 +1611,10 @@ function stepJob(){
   target(capB,j.w,j.h);
   const hh=Math.min(j.th*4,j.h-j.y);drawPost(j.A.tex,capB.fbo,j.w,j.h,P.dof>0.02?j.q.taps:0,[0,j.y,j.w,hh]);j.y+=hh;gl.flush();
   if(j.y>=j.h){job=null;if(!j.label)busy('');try{j.done()}catch(e){if(seq&&seq.abort)seq.abort();busy('')}lock()}}
+let glLost=false,glLostT=0,glResets=0;
 function loop(ts){
   requestAnimationFrame(loop);
+  if(glLost)return;
   const dt=Math.min(ts-lastTs,100);lastTs=ts;
   if(playing){
     time+=dt/P.speed;
@@ -2089,7 +2093,7 @@ function showOut(title,body,acts){$('#outT').textContent=title;const B=$('#outB'
   acts.forEach(([t,f,pri])=>{const b=el('button','act'+(pri?' pri':''),t);b.onclick=f;A.appendChild(b)});$('#out').classList.add('on')}
 $('#outX').onclick=()=>{$('#out').classList.remove('on');$('#outB').textContent=''};
 $('#moreX').onclick=()=>$('#more').classList.remove('on');
-$('#busy').onclick=()=>{if(seq)seq.stop=true};
+$('#busy').onclick=()=>{if(glLost){saveNow();location.reload();return}if(seq)seq.stop=true};
 function seqBusy(t){const b=$('#busy');b.classList.toggle('tap',!!t);busy(t?t+' (tap to stop)':'');lock()}
 // nine small photos either side of the current moment, to pick the best timing from
 function burst(){
@@ -2231,7 +2235,7 @@ function openMore(){const l=$('#moreList'),close=()=>$('#more').classList.remove
     showOut('Rig recipe',p,[['Copy',()=>{navigator.clipboard&&navigator.clipboard.writeText(t)}],['Save or share',()=>give(new Blob([t],{type:'text/plain'}),'Droplet recipe.txt'),1]])});
   item('Calibrate to your rig',calOn()?'Calibration is on. Tap to change it.':'Enter your real jet height, cap width and timings so the model matches your setup.',()=>{close();openCal()});
   item('Reset every setting','Back to the starting setup.',()=>{if(!confirm('Reset every setting to the starting setup?'))return;close();setPlaying(false);P=JSON.parse(JSON.stringify(DEF));applySetup(1)}).style.color='var(--dim)';
-  l.appendChild(el('div','foot','Droplet Studio v'+VERSION));
+  l.appendChild(el('div','foot','Droplet Studio v'+VERSION+(glResets?' · picture restarted '+glResets+(glResets>1?' times':' time')+' this session':'')));
   $('#more').classList.add('on')}
 $('#moreBtn').onclick=openMore;
 
@@ -2243,10 +2247,13 @@ if(!gl){$('#fail').style.display='flex'}
 else{
   busy('Setting up the studio');
   let ready=false;Object.defineProperty(window.DS,'ready',{get:()=>ready});
-  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(seq&&seq.abort)seq.abort();job=null;busy('');lock()});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(seq&&seq.abort)seq.abort();job=null;lock();setPlaying(false);
+    glLost=true;busy('The picture is restarting');clearTimeout(glLostT);
+    glLostT=setTimeout(()=>{if(glLost){const b=$('#busy');b.textContent='The picture stopped. Tap here to restart';b.classList.add('on','tap')}},3000)});
   // going to the background: keep the latest settings, and give up a burst or clip, which cannot run unseen
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(seq)seq.stop=true;saveNow()}else request()});
-  canvas.addEventListener('webglcontextrestored',()=>{lo={};hq={};capA={};capB={};initGL(request)});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(seq)seq.stop=true;saveNow()}else if(gl.isContextLost()&&!glLost)canvas.dispatchEvent(new Event('webglcontextlost'));else request()});
+  canvas.addEventListener('webglcontextrestored',()=>{clearTimeout(glLostT);lo={};hq={};capA={};capB={};glResets++;
+    initGL(()=>{glLost=false;$('#busy').classList.remove('tap');busy('');scale=.3;ceil=.6;layout();request()})});
   setTimeout(()=>initGL(()=>{
     busy('');
     scene=buildScene(P);

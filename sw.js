@@ -5,5 +5,7 @@ self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET')return;
-  e.respondWith(fetch(e.request).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r})
+  // on a weak connection, give up after four seconds and use the saved copy
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),4000);
+  e.respondWith(fetch(e.request,{signal:ctl.signal,cache:'no-cache'}).then(r=>{clearTimeout(tm);if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r})
     .catch(()=>caches.match(e.request,{ignoreSearch:true}).then(r=>r||caches.match('./index.html'))))});

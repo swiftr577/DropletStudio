@@ -954,7 +954,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.17';
+const VERSION='1.18';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -1438,7 +1438,7 @@ function evalFrame(S,t){
 
 /* ---------------------------------------------------------------- WebGL */
 const canvas=$('#gl');
-const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,stencil:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
+const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,stencil:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
 const VS='#version 300 es\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.-1.,0.,1.);}';
 const POST=`#version 300 es
 precision highp float;out vec4 o;uniform sampler2D uTex;uniform vec2 uSc;
@@ -1581,10 +1581,16 @@ function request(){dirty=true;if(job&&job.kind==='fine'){job=null;busy('')}}
 function busy(s){const b=$('#busy');b.textContent=s;b.classList.toggle('on',!!s)}
 const locked=()=>!!(seq||(job&&job.kind!=='fine'));
 function lock(){$('#app').classList.toggle('lock',locked())}
+let last=null,hold=0,diag={fine:0,err:0,n:0};
+function present(){
+  if(!last)return;
+  if(last.k==='fine'){if(hq.tex&&hq.w===canvas.width&&hq.h===canvas.height)drawPost(hq.tex,null,hq.w,hq.h,last.taps)}
+  else if(lo.tex&&lo.w===canvas.width&&lo.h===canvas.height)drawPost(lo.tex,null,lo.w,lo.h,last.taps,null,last.uv)}
 function liveFrame(){
   const cw=canvas.width,ch=canvas.height,lw=Math.max(64,Math.round(cw*scale)),lh=Math.max(64,Math.round(ch*scale));
   target(lo,cw,ch);upload(time);
-  const eco=P.quality==='save';drawScene(lo,lw,lh,1,eco?56:QUAL.live.steps,eco?0:QUAL.live.sh,null,QUAL.live.g);drawPost(lo.tex,null,cw,ch,P.dof>0.02?QUAL.live.taps:0,null,[lw/cw,lh/ch])}
+  const eco=P.quality==='save';drawScene(lo,lw,lh,1,eco?56:QUAL.live.steps,eco?0:QUAL.live.sh,null,QUAL.live.g);
+  last={k:'live',taps:P.dof>0.02?QUAL.live.taps:0,uv:[lw/cw,lh/ch]};hold=3;present()}
 // tiled high quality pass, a few tiles per frame so the phone never stalls
 // flash blur: the flash stays lit for a moment, so the frame is an average of several instants
 function tilePass(j,sc){
@@ -1598,7 +1604,7 @@ function startJob(kind,w,h,done,label){
   if(P.quality==='max'&&kind==='photo'){q.aa=6;q.steps=190;q.sh=56}
   const A=kind==='fine'?target(hq,w,h):target(capA,w,h),th=Math.max(16,Math.round((kind==='fine'?26000:36000)/w));
   upload(time);
-  job={kind,w,h,A,q,th,y:0,n:0,phase:0,done,label,K:P.strobe>1?P.strobe:1,S:(P.flash||0)>.01?q.mb:1};lock()}
+  job={kind,w,h,A,q,th,y:0,n:0,phase:0,done,label,t0:performance.now(),K:P.strobe>1?P.strobe:1,S:(P.flash||0)>.01?q.mb:1};lock()}
 function stepJob(){
   const j=job,b=performance.now();
   if(j.phase===0){
@@ -1607,7 +1613,8 @@ function stepJob(){
     if(j.kind!=='fine')busy(j.label||'Developing '+Math.round(100*j.y/j.h)+'%');
     if(j.y>=j.h){j.phase=1;j.y=0}
     return}
-  if(j.kind==='fine'){drawPost(j.A.tex,null,j.w,j.h,P.dof>0.02?j.q.taps:0);job=null;return}
+  if(j.kind==='fine'){last={k:'fine',taps:P.dof>0.02?j.q.taps:0};hold=3;present();sync();job=null;
+    diag.fine=Math.round(performance.now()-j.t0);diag.n++;const e=gl.getError();if(e)diag.err=e;return}
   target(capB,j.w,j.h);
   const hh=Math.min(j.th*4,j.h-j.y);drawPost(j.A.tex,capB.fbo,j.w,j.h,P.dof>0.02?j.q.taps:0,[0,j.y,j.w,hh]);j.y+=hh;sync(capB.fbo);
   if(j.y>=j.h){job=null;if(!j.label)busy('');try{j.done()}catch(e){if(seq&&seq.abort)seq.abort();busy('')}lock()}}
@@ -1635,6 +1642,7 @@ function loop(ts){
     syncClock();liveFrame();sync();idleT=ts;return}
   if(job&&job.kind!=='fine'){stepJob();return}
   if(dirty){dirty=false;liveFrame();sync();idleT=ts;syncClock();return}
+  if(hold>0){hold--;present();sync();return}
   if(job){stepJob();return}
   if(idleT&&ts-idleT>260&&!interacting){idleT=0;startJob('fine',canvas.width,canvas.height)}
 }
@@ -2244,6 +2252,7 @@ function openMore(){const l=$('#moreList'),close=()=>$('#more').classList.remove
   item('Calibrate to your rig',calOn()?'Calibration is on. Tap to change it.':'Enter your real jet height, cap width and timings so the model matches your setup.',()=>{close();openCal()});
   item('Reset every setting','Back to the starting setup.',()=>{if(!confirm('Reset every setting to the starting setup?'))return;close();setPlaying(false);P=JSON.parse(JSON.stringify(DEF));applySetup(1)}).style.color='var(--dim)';
   l.appendChild(el('div','foot','Droplet Studio v'+VERSION+(glResets?' · picture restarted '+glResets+(glResets>1?' times':' time')+' this session':'')));
+  l.appendChild(el('div','foot',canvas.width+' × '+canvas.height+' · sharpened '+diag.n+' times, last took '+diag.fine+' ms · playback detail '+Math.round(scale*100)+'% · flashes '+P.strobe+' · flash blur '+(P.flash||0)+' · code '+diag.err));
   $('#more').classList.add('on')}
 $('#moreBtn').onclick=openMore;
 
@@ -2260,7 +2269,7 @@ else{
     glLostT=setTimeout(()=>{if(glLost){const b=$('#busy');b.textContent='The picture stopped. Tap here to restart';b.classList.add('on','tap')}},3000)});
   // going to the background: keep the latest settings, and give up a burst or clip, which cannot run unseen
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(seq)seq.stop=true;saveNow()}else if(gl.isContextLost()&&!glLost)canvas.dispatchEvent(new Event('webglcontextlost'));else request()});
-  canvas.addEventListener('webglcontextrestored',()=>{clearTimeout(glLostT);lo={};hq={};capA={};capB={};glResets++;
+  canvas.addEventListener('webglcontextrestored',()=>{clearTimeout(glLostT);lo={};hq={};capA={};capB={};last=null;glResets++;
     initGL(()=>{glLost=false;$('#busy').classList.remove('tap');busy('');scale=.3;ceil=.6;layout();request()})});
   setTimeout(()=>initGL(()=>{
     busy('');

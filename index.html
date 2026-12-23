@@ -999,7 +999,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.21';
+const VERSION='1.22';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -2105,6 +2105,9 @@ function aimAt(P,k){k=k||1;
 function aim(k){aimAt(P,k);changed(1);const L=scene.lams.find(L=>L.ci===k);if(L)setTime(L.tc+L.te*.9)}
 
 /* ---------------------------------------------------------------- setups */
+// the tallest column the rig gives: big thin drops, a high nozzle, a pool about twice the drop size deep, and a second drop into the crater
+function tall(p){p.mu=2.5;p.sigma=50;p.height=650;p.depth=13;Object.assign(p.drops[0],{D:7,x:0,z:0});Object.assign(p.drops[1],{on:true,D:7,x:0,z:0,delay:25});
+  Object.assign(p.cam,{el:5,dist:330,ty:31})}
 const SETUPS=[
   ['Umbrella','Second drop meets the jet at full height and opens into a wide cap.',p=>{p.drops[1].x=.4},S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.95:100,1],
   ['Three drops','The umbrella with a third drop hanging just above it, as in a classic canvas print.',p=>{p.drops[2].on=true;p.drops[2].delay=14;p.drops[2].D=4;p.drops[1].x=1.6},S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.95:100,.62],
@@ -2113,6 +2116,10 @@ const SETUPS=[
   ['Lopsided splash','The second nozzle is nudged sideways so the sheet is thrown to one side.',p=>{p.drops[1].x=1.7},S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.9:100,1],
   ['First crown','One drop of thin liquid, caught a few milliseconds after it lands.',p=>{p.drops[1].on=false;p.mu=1;p.sigma=72;p.cam.el=14;p.cam.dist=170;p.cam.ty=4},S=>9,0],
   ['Lone jet','A single drop and the column it throws up, at full height.',p=>{p.drops[1].on=false},S=>S.systems[0].tPk,0],
+  ['Tall stem','Two large drops of thin liquid from a high nozzle into a shallow pool. The second lands in the open crater and drives the column to about three times its usual height.',
+    p=>{tall(p)},S=>S.systems[0].tPk,0],
+  ['Tall umbrella','The tall stem with a third drop landing on its tip, so the cap opens high above the pool.',
+    p=>{tall(p);p.drops[2].D=5;p.drops[2].x=.4},S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.95:S.systems[0].tPk,0,p=>aimAt(p,2)],
   ['Side shot','Drop 2 is fired almost level from the left and strikes the top of the jet side on, throwing a disc that stands on edge.',
     p=>{const d=p.drops[1];d.ang=70;d.dir=0;d.x=0;d.D=3.6;p.cam.az=30;p.cam.el=12},S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.6:100,0,p=>aimAt(p,1)],
   ['Clear on milk','A drop of clear water opens into a glassy cap on a milk jet.',

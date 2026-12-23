@@ -276,7 +276,12 @@ float gS;
 bool gRings = true;
 
 uniform vec3 uPool, uBg, uBgGlow, uBasin;
-uniform float uGlow, uReal, uBgAsp;
+uniform vec3 uGRA;   // backdrop intensity, realism, backdrop image shape
+#define uGlow uGRA.x
+#define uReal uGRA.y
+#define uBgAsp uGRA.z
+uniform vec4 uUW;    // underwater lamp: centre xz, radius, 1 when lit
+uniform vec3 uUWC;   // its colour times its power
 uniform int uPat;
 uniform vec4 uPatP;
 uniform sampler2D uBgTex;
@@ -697,11 +702,33 @@ float analytic(vec3 ro, vec3 rd, out int ty, out vec3 n) {
   return best;
 }
 
+// A lamp on the basin floor, shining up. How much reaches a point depends on how much of the pool's liquid is in the way:
+// clear liquid absorbs along a straight path, milky liquid passes it on by scattering, liquid metal stops it.
+vec3 underT(float thick) {
+  if (uMat.x > 1.5) return vec3(0.);
+  if (uMat.x > .5) return exp(-thick * uMat.w * (1.02 - uPool));
+  return exp(-thick * (.036 + .15 * (1. - uMat.z)) * sqrt(1.05 - uPool));
+}
+float underG(vec2 xz, float spread) {
+  float R = uUW.z + spread;
+  vec2 d = xz - uUW.xy;
+  float q = 1. + dot(d, d) / (R * R);
+  return uUW.z / (R * q * q);
+}
+vec3 underGlow(vec2 xz, float thick) { return uUWC * underG(xz, .5 * thick) * underT(thick); }
 vec3 floorCol(vec3 p, vec3 rr, vec3 tint) {
   float t = max((-uBasinM.z - p.y) / min(rr.y, -.05), 0.);
   vec3 lit = uBasin * (diffuseLight(vec3(0., 1., 0.), .2) + ambient(vec3(0., 1., 0.)));
   vec3 ab = exp(-t * uMat.w * (1.02 - tint));
-  return lit * ab + tint * .05 * (1. - ab);
+  vec3 c = lit * ab + tint * .05 * (1. - ab);
+  if (uUW.w > .5) {
+    // the lamp seen through the water, its light on the floor around it, and the glow it gives tinted water
+    vec2 d = p.xz + rr.xz * t - uUW.xy;
+    float r = length(d), R = uUW.z, q = 1. + r * r / (R * R);
+    c += uUWC * ab * (smoothstep(R * 1.04, R * .62, r) * (.55 + .65 / q) + (.08 + .5 * uBasin) / (q * q));
+    c += tint * uUWC * underG(p.xz, .5 * uBasinM.z) * .35 * (1. - ab);
+  }
+  return c;
 }
 
 vec3 shadeAnalytic(vec3 ro, vec3 rd, float t, int ty, vec3 n) {
@@ -715,6 +742,7 @@ vec3 shadeAnalytic(vec3 ro, vec3 rd, float t, int ty, vec3 n) {
     vec3 e = envLight(toEnv(R), uMat.y);
     if (uMat.x > 1.5) return (uPool + (1. - uPool) * (F - .03)) * e;
     vec3 loc = uMat.x > .5 ? floorCol(p, refract(rd, n, .75), uPool) : uPool * (diffuseLight(toEnv(n), .4) + ambient(toEnv(n)));
+    if (uUW.w > .5 && uMat.x < .5) loc += mix(vec3(1.), uPool, .5) * underGlow(p.xz, uBasinM.z) * 1.8;
     return mix(loc, e, F);
   }
   if (ty == 3) {
@@ -809,6 +837,15 @@ vec3 localOpaque(vec3 p, vec3 n, vec3 rd, vec3 alb, bool hq, float sss) {
   vec3 lit = alb * (dif * ao + ambient(ne) * (.35 + .65 * ao) + alb * .1);
   vec3 back = envLight(toEnv(rd), .2) + diffuseLight(-ne, .3) * .6;
   lit += alb * (.3 + .7 * alb) * back * thin * sss * .55;
+  if (uUW.w > .5) {
+    // light from below: the pool glows, brightest where a crater thins it; it climbs a jet or a crown wall and fades with
+    // height; and the glowing pool lights the undersides of whatever hangs above it
+    float hh = max(p.y, 0.), R = uUW.z + .5 * uBasinM.z;
+    vec3 ug = underGlow(p.xz, max(uBasinM.z + min(p.y, 0.), 1.));
+    float pipe = exp(-hh / (4. + 22. * sss)) * (1.8 + .5 * thin) * (1. + .25 * (1. - n.y));
+    float up = max(0., (.3 - n.y) / 1.3) * R * R / (R * R + hh * hh);
+    lit += mix(vec3(1.), alb, .5) * ug * (pipe + 1.6 * up);
+  }
   return lit;
 }
 
@@ -914,12 +951,15 @@ vec3 render(vec3 ro, vec3 rd, out float depth) {
       if (isPool) {
         float sc = max(.55 * (1. - M.z), .92 * fo);
         vec3 ne = toEnv(n);
-        acc += w * (1. - F) * mix(floorCol(p, rr, col), col * (diffuseLight(ne, .5) + ambient(ne)), sc);
+        vec3 ug = uUW.w > .5 ? underGlow(p.xz, max(uBasinM.z + min(p.y, 0.), 1.)) * 1.4 : vec3(0.);
+        acc += w * (1. - F) * mix(floorCol(p, rr, col), col * (diffuseLight(ne, .5) + ambient(ne) + ug), sc);
         w *= F; ro = p + n * .04; rd = R; mode = 1;
       } else {
         float sc = .55 * (1. - M.z);
         vec3 ne = toEnv(n);
-        acc += w * (F * envLight(toEnv(R), M.y) + (1. - F) * sc * col * (diffuseLight(ne, .5) + ambient(ne)));
+        // a clear jet carries the lamp's light up inside it, as a fountain does
+        vec3 ug = uUW.w > .5 ? mix(vec3(1.), col, .5) * underGlow(p.xz, uBasinM.z) * exp(-max(p.y, 0.) / 18.) * (.5 + 1.5 * sc) : vec3(0.);
+        acc += w * (F * envLight(toEnv(R), M.y) + (1. - F) * (sc * col * (diffuseLight(ne, .5) + ambient(ne)) + ug));
         w *= (1. - F) * (1. - sc); tint = col; Min = M; ro = p - n * .04; rd = rr; mode = 2;
       }
     } else {
@@ -959,7 +999,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.19';
+const VERSION='1.21';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -973,7 +1013,7 @@ const DEF={
   height:400,depth:20,grav:1,scale:1,seed:1,strobe:1,strobeGap:8,burst:{mode:'time',step:2},cal:{h:1,t:1,cw:1,ct:1},quality:'auto',print:{paper:'off',land:false,sign:''},rand:{all:1,spikes:.5,rim:.3,lean:.25,spray:.5,release:0},
   drops:[{on:true,D:4.5,delay:0,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0},{on:true,D:4.6,delay:98,x:1.5,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0},{on:false,D:4,delay:26,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0},
     {on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0},{on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0},{on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0}],
-  mu:12,sigma:45,rho:1000,look:'milk',trans:.5,
+  mu:12,sigma:45,rho:1000,look:'milk',trans:.5,under:{on:false,power:1,size:45,x:0,z:0,color:'#ffe4b8'},
   colors:{pool:'#4fbfae',d1:'#e6f5dc',d2:'#6fa9ea',d3:'#8a80e6',d4:'#f2a03a',d5:'#ef6fae',d6:'#f4f1ea',bg:'#30221d',glow:'#6a4a3c',basin:'#0d0e10'},
   basin:'black',glow:.45,
   lights:[
@@ -1560,9 +1600,9 @@ function drawScene(tg,w,h,aa,steps,sh,sc,shg,mb){
   gl.uniform4fv(U.uJetA,F.jetA);gl.uniform4fv(U.uJetB,F.jetB);gl.uniform4fv(U.uJetC,F.jetC);gl.uniform4fv(U.uBead,F.bead);gl.uniform1f(U.uDep,(P.depth||20)*.95);gl.uniform4fv(U.uCrW,F.crW);gl.uniform4fv(U.uLamW,F.lamW);gl.uniform3fv(U.uSysCol,F.sysCol);
   gl.uniform4fv(U.uLamA,F.lamA);gl.uniform4fv(U.uLamB,F.lamB);gl.uniform4fv(U.uLamC,F.lamC);gl.uniform4fv(U.uLamD,F.lamD);gl.uniform4fv(U.uLamE,F.lamE);gl.uniform3fv(U.uLamCol,F.lamCol);
   gl.uniform4fv(U.uRingBB,F.ringBB);gl.uniform4fv(U.uRingP,F.ringP);gl.uniform4fv(U.uDrop,F.drop);gl.uniform3fv(U.uDropCol,F.dropCol);gl.uniform4fv(U.uBnd,F.bnd);gl.uniform2fv(U.uHr,F.hr);gl.uniform4fv(U.uWav,F.wav);gl.uniform2fv(U.uSysP,F.sysP);gl.uniform4fv(U.uLamP,F.lamP);gl.uniform1fv(U.uDropZ,F.dropZ);gl.uniform3fv(U.uLamCol2,F.lamCol2);gl.uniform4fv(U.uLamH,F.lamH);gl.uniform1i(U.uPSteps,steps>100?140:72);
-  gl.uniform3fv(U.uPool,lin(P.colors.pool));gl.uniform3fv(U.uBg,lin(P.colors.bg));gl.uniform3fv(U.uBgGlow,lin(P.colors.glow));gl.uniform1f(U.uGlow,P.glow);
+  gl.uniform3fv(U.uPool,lin(P.colors.pool));gl.uniform3fv(U.uBg,lin(P.colors.bg));gl.uniform3fv(U.uBgGlow,lin(P.colors.glow));
   const bp=P.bgp,ba=bp.angle*Math.PI/180;gl.uniform1i(U.uPat,Math.max(PATS.indexOf(bp.pat),0));gl.uniform4f(U.uPatP,bp.size,bp.soft,Math.cos(ba),Math.sin(ba));
-  gl.uniform1f(U.uReal,P.real||0);gl.uniform1f(U.uBgAsp,bgAsp);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,bgTex);gl.uniform1i(U.uBgTex,1);gl.activeTexture(gl.TEXTURE0);
+  gl.uniform3f(U.uGRA,P.glow,P.real||0,bgAsp);{const u=P.under,c=lin(u.color),k=u.on?u.power:0;gl.uniform4f(U.uUW,u.x,u.z,u.size,k>0?1:0);gl.uniform3f(U.uUWC,c[0]*k,c[1]*k,c[2]*k)}gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,bgTex);gl.uniform1i(U.uBgTex,1);gl.activeTexture(gl.TEXTURE0);
   gl.uniform3fv(U.uBasin,lin(P.basin==='custom'?P.colors.basin:bs.c));
   gl.uniform4fv(U.uMats,mats);gl.uniform1fv(U.uDropM,F.dropM);gl.uniformMatrix3fv(U.uLamR,false,F.lamR);gl.uniform3fv(U.uDropN,F.dropN);gl.uniform4fv(U.uCrF,F.crF);gl.uniform4fv(U.uJetO,F.jetO);
   gl.uniform4f(U.uBasinP,112,116,5,-16);gl.uniform4f(U.uBasinM,bs.f0,bs.metal,P.depth||20,bs.rough);
@@ -1821,13 +1861,27 @@ const len=v=>{const x=v*(P.scale||1),a=Math.abs(x);return a<100?x.toFixed(a<10?1
 const tms=v=>{const x=v*Math.sqrt(P.scale||1),a=Math.abs(x);return a<1000?x.toFixed(1)+' ms':(x/1000).toFixed(2)+' s'};
 const mu=v=>{const m=P.mu*v;return(m<10?m.toFixed(1):Math.round(m))+' mPa·s'},mm=v=>(+v).toFixed(1)+' mm',ms=v=>(+v).toFixed(1)+' ms',pct=v=>Math.round(v*100)+'%',deg=v=>Math.round(v)+'°';
 const LOFF={on:false,az:42,el:10,size:.45,shape:'soft',power:.35,color:'#ffffff'},W='#ffffff';
+// lighting arrangements: the four lights, and the lamp under the pool where one is used (otherwise it is switched off)
 const LRIGS={
   strips:['Two strips',[{on:true,az:-52,el:24,size:.3,shape:'strip',power:1,color:W},{on:true,az:126,el:16,size:.26,shape:'strip',power:.8,color:W},{on:true,az:170,el:72,size:.5,shape:'soft',power:.35,color:W},LOFF]],
-  back:['Backlit',[{on:true,az:180,el:6,size:.8,shape:'soft',power:1.5,color:W},{on:true,az:-35,el:20,size:.5,shape:'soft',power:.35,color:W},LOFF,LOFF]],
+  front:['Soft front',[{on:true,az:-28,el:36,size:.72,shape:'soft',power:1.1,color:W},{on:true,az:64,el:18,size:.5,shape:'soft',power:.3,color:W},LOFF,LOFF]],
+  side:['Side light',[{on:true,az:-92,el:12,size:.3,shape:'strip',power:1.5,color:W},{on:true,az:80,el:30,size:.5,shape:'soft',power:.1,color:W},LOFF,LOFF]],
   hard:['One hard flash',[{on:true,az:-38,el:32,size:.08,shape:'spot',power:1.6,color:W},LOFF,LOFF,LOFF]],
+  top:['Overhead',[{on:true,az:0,el:86,size:.6,shape:'soft',power:1.2,color:W},{on:true,az:-80,el:10,size:.4,shape:'soft',power:.2,color:W},LOFF,LOFF]],
+  back:['Backlit',[{on:true,az:180,el:6,size:.8,shape:'soft',power:1.5,color:W},{on:true,az:-35,el:20,size:.5,shape:'soft',power:.35,color:W},LOFF,LOFF]],
   rim:['Rim light',[{on:true,az:140,el:14,size:.22,shape:'strip',power:1.3,color:W},{on:true,az:-140,el:14,size:.22,shape:'strip',power:1.3,color:W},{on:true,az:0,el:35,size:.5,shape:'soft',power:.12,color:W},LOFF]],
+  sunset:['Sunset',[{on:true,az:172,el:5,size:.7,shape:'soft',power:1.4,color:'#ff8a3c'},{on:true,az:-64,el:22,size:.4,shape:'strip',power:.4,color:'#ff6f9c'},{on:true,az:40,el:60,size:.5,shape:'soft',power:.15,color:'#9fb6ff'},LOFF]],
+  warmcool:['Warm and cool',[{on:true,az:-58,el:22,size:.34,shape:'strip',power:1.1,color:'#ffb469'},{on:true,az:62,el:22,size:.34,shape:'strip',power:1,color:'#7fc4ff'},{on:true,az:176,el:66,size:.5,shape:'soft',power:.25,color:W},LOFF]],
   gels:['Colour gels',[{on:true,az:-60,el:20,size:.3,shape:'strip',power:1.1,color:'#ff4fa3'},{on:true,az:70,el:20,size:.3,shape:'strip',power:1.1,color:'#35d0ff'},{on:true,az:175,el:60,size:.5,shape:'soft',power:.4,color:'#ffe9c4'},LOFF]],
-  top:['Overhead',[{on:true,az:0,el:86,size:.6,shape:'soft',power:1.2,color:W},{on:true,az:-80,el:10,size:.4,shape:'soft',power:.2,color:W},LOFF,LOFF]]};
+  glow:['Glow from below',[{on:true,az:138,el:22,size:.3,shape:'strip',power:.35,color:W},{on:true,az:-40,el:30,size:.5,shape:'soft',power:.14,color:W},LOFF,LOFF],{power:2.4,size:50,color:'#ffe4b8'}],
+  underrim:['Underlit rim',[{on:true,az:140,el:14,size:.22,shape:'strip',power:.9,color:W},{on:true,az:-140,el:14,size:.22,shape:'strip',power:.9,color:W},{on:true,az:0,el:35,size:.5,shape:'soft',power:.08,color:W},LOFF],{power:1.6,size:38,color:'#fff1d6'}],
+  aqua:['Aquarium',[{on:true,az:-54,el:24,size:.3,shape:'strip',power:.5,color:'#bfe6ff'},{on:true,az:124,el:16,size:.26,shape:'strip',power:.45,color:'#bfe6ff'},LOFF,LOFF],{power:2.2,size:60,color:'#4fd8ff'}]};
+function rigSet(k){const r=LRIGS[k];P.lights=JSON.parse(JSON.stringify(r[1]));P.light=0;
+  if(r[2])Object.assign(P.under,{on:true,x:0,z:0},r[2]);else P.under.on=false}
+function rigOf(){const a=JSON.stringify(P.lights),u=P.under;
+  for(const k in LRIGS){const r=LRIGS[k];if(JSON.stringify(r[1])!==a)continue;
+    if(r[2]?u.on&&u.power===r[2].power&&u.size===r[2].size&&u.color===r[2].color&&!u.x&&!u.z:!u.on)return k}
+  return ''}
 const PAPERS={a4:['A4',210,297],a3:['A3',297,420],a2:['A2',420,594],p810:['8×10 in',203.2,254],p1114:['11×14 in',279.4,355.6],p1620:['16×20 in',406.4,508],p2030:['20×30 in',508,762]};
 function text(p,label,get,set,ph){const r=el('div','row wide'),i=el('input');i.type='text';i.value=get();i.placeholder=ph||'';i.setAttribute('aria-label',label);
   i.addEventListener('input',()=>{set(i.value);save()});r.append(el('label',null,label),i);p.appendChild(r);return r}
@@ -1945,8 +1999,8 @@ const PANES={
     if(B.pat!=='spot'&&B.pat!=='rings')slider(g,{label:'Angle',min:-90,max:90,step:1,get:()=>B.angle,set:v=>B.angle=v,fmt:deg});
     p.appendChild(el('div','note','A scheme sets the pool, all six drops, the backdrop and the basin. The backdrop shows in reflections and through clear liquid. Your image stays on this device.'))},
   Lights(p){
-    const rg=group(p,'Ready-made rigs');
-    chips(rg,{options:Object.keys(LRIGS).map(k=>[k,LRIGS[k][0]]),set:v=>{P.lights=JSON.parse(JSON.stringify(LRIGS[v][1]));P.light=0},rebuild:1});
+    const rg=group(p,'Lighting arrangements');
+    chips(rg,{options:Object.keys(LRIGS).map(k=>[k,LRIGS[k][0]]),get:rigOf,set:rigSet,rebuild:1});
     const g=group(p,'Light');g.head.appendChild(el('span','sp'));
     P.lights.forEach((L,i)=>{const b=el('button','lnum'+(i===P.light?' on':'')+(L.on?'':' off'),String(i+1));b.setAttribute('aria-label','Light '+(i+1));b.onclick=()=>{P.light=i;buildPanel();drawDome()};g.head.appendChild(b)});
     const L=P.lights[P.light];
@@ -1958,6 +2012,15 @@ const PANES={
       slider(g,{label:'Direction',min:-180,max:180,step:1,get:()=>L.az,set:v=>L.az=v,fmt:deg,dome:1});
       slider(g,{label:'Height angle',min:0,max:90,step:1,get:()=>L.el,set:v=>L.el=v,fmt:deg,dome:1});
       const c=el('div','cols');g.appendChild(c);colour(c,'Colour',()=>L.color,v=>L.color=v)}
+    {const u=P.under,ug=group(p,'Underwater light');ug.head.appendChild(el('span','sp'));
+      sw(ug.head,()=>u.on,v=>{u.on=v;changed(0);buildPanel()},'Underwater light on');
+      if(u.on){
+        slider(ug,{label:'Power',min:.05,max:4,step:.01,get:()=>u.power,set:v=>u.power=v,fmt:pct});
+        slider(ug,{label:'Spread',min:8,max:110,step:1,get:()=>u.size,set:v=>u.size=v,fmt:len});
+        slider(ug,{label:'Left and right',min:-90,max:90,step:1,get:()=>u.x,set:v=>u.x=v,fmt:v=>(v>0?'+':'')+len(v)});
+        slider(ug,{label:'Front and back',min:-90,max:90,step:1,get:()=>u.z,set:v=>u.z=v,fmt:v=>(v>0?'+':'')+len(v)});
+        const c=el('div','cols');ug.appendChild(c);colour(c,'Colour',()=>u.color,v=>u.color=v);
+        hint(ug,P.look==='metal'?'Liquid metal lets no light through, so this lamp will not show until the pool is another liquid.':'A lamp on the basin floor. Milky liquid glows above it, more where a crater thins the pool; clear liquid shows the lamp itself. A deeper or darker pool lets less through.')}}
     const s=group(p,'All lights');
     slider(s,{label:'Shadows',min:0,max:1,step:.01,get:()=>P.shadows,set:v=>P.shadows=v,fmt:pct});
     p.appendChild(el('div','note','Drag the numbered lights on the picture. The ring is the horizon and the centre is straight overhead; the camera sits at the bottom, the backdrop at the top. Small lights give hard shadows and tight highlights.'))},
@@ -2063,7 +2126,7 @@ const SETUPS=[
 ];
 function applySetup(i){
   const[,,patch,when,frac,post]=SETUPS[i];
-  const keep={dropSel:P.dropSel,cal:P.cal,quality:P.quality,print:P.print,depth:P.depth,strobe:P.strobe,strobeGap:P.strobeGap,burst:P.burst,scale:P.scale,soft:P.soft,haze:P.haze,flash:P.flash,focus:P.focus,edit:P.edit,waves:P.waves,real:P.real,bgp:P.bgp,grav:P.grav,rand:P.rand,seed:P.seed,colors:P.colors,lights:P.lights,basin:P.basin,look:P.look,trans:P.trans,glow:P.glow,shadows:P.shadows,aspect:P.aspect,photo:P.photo,format:P.format,tab:P.tab,light:P.light,speed:P.speed,dof:P.dof,vig:P.vig};
+  const keep={dropSel:P.dropSel,cal:P.cal,quality:P.quality,print:P.print,depth:P.depth,strobe:P.strobe,strobeGap:P.strobeGap,burst:P.burst,scale:P.scale,soft:P.soft,haze:P.haze,flash:P.flash,focus:P.focus,edit:P.edit,waves:P.waves,real:P.real,bgp:P.bgp,grav:P.grav,rand:P.rand,seed:P.seed,colors:P.colors,lights:P.lights,under:P.under,basin:P.basin,look:P.look,trans:P.trans,glow:P.glow,shadows:P.shadows,aspect:P.aspect,photo:P.photo,format:P.format,tab:P.tab,light:P.light,speed:P.speed,dof:P.dof,vig:P.vig};
   P=Object.assign(JSON.parse(JSON.stringify(DEF)),keep);patch(P);scene=buildScene(P);
   if(frac){P.drops[1].delay=Math.round(meetDelay(scene,frac)*2)/2;scene=buildScene(P)}
   if(post){post(P,scene);scene=buildScene(P)}
@@ -2091,9 +2154,12 @@ function openSheet(){const l=$('#sheetList'),close=()=>$('#sheet').classList.rem
   {const g=el('div');l.appendChild(el('div','sect','Colour schemes'));l.appendChild(g);schemeChips(g,close);
     l.appendChild(el('div','sect','Liquid types'));const c=el('div','chips');l.appendChild(c);const cur=liqOf(P);
     LIQUIDS.forEach(q=>{const b=el('button','chip'+(q[0]===cur?' on':''),q[0]);b.onclick=()=>{close();liqSet(P,q[0]);changed(1);buildPanel()};c.appendChild(b)});
-    l.appendChild(el('div','note','A liquid type here changes the pool, and every drop that follows it. Give one drop its own type on the Drops tab.'))}
+    l.appendChild(el('div','note','A liquid type here changes the pool, and every drop that follows it. Give one drop its own type on the Drops tab.'));
+    l.appendChild(el('div','sect','Lighting arrangements'));const lc=el('div','chips');l.appendChild(lc);const rc=rigOf();
+    Object.keys(LRIGS).forEach(k=>{const b=el('button','chip'+(k===rc?' on':''),LRIGS[k][0]);b.onclick=()=>{close();rigSet(k);changed(0);buildPanel();drawDome()};lc.appendChild(b)});
+    l.appendChild(el('div','note','An arrangement sets all four lights and the lamp under the pool. Fine-tune them on the Lights tab.'))}
   l.appendChild(el('div','sect','Starting points'));
-  l.appendChild(el('div','note','A starting point replaces the drops, liquid and camera and keeps your colours and lights. Undo brings yours back.'));
+  l.appendChild(el('div','note','A starting point replaces the drops, liquid and camera and keeps your colours and lighting. Undo brings yours back.'));
   SETUPS.forEach((s,i)=>{const b=el('button','item');b.append(el('b',null,s[0]),el('span',null,s[1]));b.onclick=()=>{close();setPlaying(false);applySetup(i)};l.appendChild(b)});
   $('#sheet').classList.add('on')}
 $('#shotsBtn').onclick=openSheet;

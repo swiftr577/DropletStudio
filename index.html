@@ -552,7 +552,7 @@ float map(vec3 p, out vec3 col) {
         if (uLamT[l].y > 0.) {
           float af = atan(q.z, q.x);
           float rg = .5 + .5 * sin(af * 9. + uLamE[l].z * 3. + 2.2 * sin(af * 2. + uLamE[l].z) + 2.5 * rho / max(R, 1.));
-          w *= 1. + 2.2 * uLamT[l].y * rg * rg * rg * smoothstep(.1, .5, rho / max(R, 1.));
+          w *= 1. + 1.3 * uLamT[l].y * rg * rg * rg * smoothstep(.1, .5, rho / max(R, 1.));
         }
 #endif
         float ds = abs(q.y - Y) / sqrt(1. + m * m) - w;
@@ -604,9 +604,12 @@ float map(vec3 p, out vec3 col) {
       if (dl < 1.) {
         float rr2 = min(rho, R), an = atan(q.z, q.x);
         float up = smoothstep(-.06, .06, q.y - (c2 * rr2 * rr2 + tl * rr2 * cd));
-        float st = .5 + .5 * sin(an * 11. + uLamE[l].z * 3. + 2.6 * sin(an * 3. + uLamE[l].z) + 1.3 * sin(an * 7. - 2. * uLamE[l].z));
-        float rim = smoothstep(.25, 1., rho / max(R, .1));
-        float fd = mix(.1 + .3 * rim * st, 1. - .42 * rim * smoothstep(.62, .95, st), up);
+        // the jet's liquid shows on the upper face only as a few thin wisps that waver on their way out, not as spokes
+        float rn = rho / max(R, .1);
+        float st = .5 + .5 * sin(an * 23. + uLamE[l].z * 3. + 2.6 * sin(an * 3. + uLamE[l].z) + 1.3 * sin(an * 7. - 2. * uLamE[l].z) + 2.5 * rn);
+        float rim = smoothstep(.25, 1., rn);
+        float wisp = smoothstep(.8, 1., st) * (.5 + .5 * sin(an * 5. + 7. * rn + uLamE[l].z * 2.));
+        float fd = mix(.1 + .25 * rim * st, 1. - .2 * rim * wisp, up);
         lc = mix(uLamCol2[l], uLamCol[l], fd);
         if (fd < .5) gM2 = 0.;
       }
@@ -1876,7 +1879,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.27';
+const VERSION='1.28';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -2323,7 +2326,9 @@ function evalFrame(S,t){
     const fr=.75*rim*smooth(.15,.5,eta)*(1-smooth(2.4,3.2,eta));
     const thin=clamp((1-g.mf)*L.V/(2*Math.PI*Math.pow(Math.max(g.R,2),2)),.07,.1+.016*L.D)*(1+1.4*L.el);
     F.lamA.set([ox,oy+lvl(L.sys.x,L.sys.z),g.R,film?3:ringOn?2:1],li*4);F.lamP.set([Math.cos(L.th),Math.sin(L.th),oz,L.ci+1],li*4);
-    {const a=lin(P.colors.pool),b=dropCol(L.sys.ci);F.lamCol2.set([a[0]+(b[0]-a[0])*.9,a[1]+(b[1]-a[1])*.9,a[2]+(b[2]-a[2])*.9],li*3)}
+    {const a=lin(P.colors.pool),b=dropCol(L.sys.ci),c=[a[0]+(b[0]-a[0])*.9,a[1]+(b[1]-a[1])*.9,a[2]+(b[2]-a[2])*.9];
+      // the basic renderer still draws the jet's liquid as broad spokes on the cap: bring it most of the way to the cap's own colour so they barely show
+      if(TIER>1){const d=dropCol(L.ci);for(let k=0;k<3;k++)c[k]+=(d[k]-c[k])*.65}F.lamCol2.set(c,li*3)}
     if(L.tb!==undefined&&t>L.tb&&film){const r0=Math.hypot(L.hx,L.hz),f=Math.max(Math.min((t-L.tc)/(L.tb-L.tc),.85*g.R/Math.max(r0,.1)),1);
       F.lamH.set([L.hx*f,L.hz*f,L.vh*(t-L.tb),thin*1.7],li*4)}
     F.lamB.set([g.c2,g.tilt,g.as,pw],li*4);

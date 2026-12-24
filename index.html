@@ -163,6 +163,8 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:13px;ba
 .act{flex:1;height:46px;border-radius:23px;background:var(--raise);font-weight:600}
 .act.pri{background:var(--flash);color:var(--ink)}
 #fail{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:30px;text-align:center;background:var(--ink);z-index:20;line-height:1.5}
+.toast{position:absolute;left:8px;right:8px;top:8px;z-index:6;background:var(--flash);color:var(--ink);font:500 13px/1.35 var(--ui);padding:8px 12px;border-radius:10px;text-align:center;pointer-events:none}
+.failbox{max-width:340px;display:flex;flex-direction:column;gap:12px}.failbox p{margin:0}.failbox .dim{color:var(--dim);font-size:13px}.failbox .act{flex:none;width:100%}
 @media (min-width:860px) and (min-height:480px),(orientation:landscape) and (min-width:640px){
   #app{display:grid;grid-template-columns:1fr min(390px,48vw);grid-template-rows:44px minmax(0,1fr) auto auto;grid-template-areas:"h h" "s p" "s t" "s b"}
   header{grid-area:h}#stageWrap{grid-area:s}#transport{grid-area:b;padding-bottom:14px}
@@ -546,11 +548,13 @@ float map(vec3 p, out vec3 col) {
         float m = 2. * c2 * rr + tl * cd;
         float w = uLamC[l].y + (uLamC[l].x - uLamC[l].y) * exp(-rho / uLamD[l].y);
         // a see-through film is not even: it is drawn into radial ridges, thicker and so more solid than the skin between them
+#ifndef LITE
         if (uLamT[l].y > 0.) {
           float af = atan(q.z, q.x);
           float rg = .5 + .5 * sin(af * 9. + uLamE[l].z * 3. + 2.2 * sin(af * 2. + uLamE[l].z) + 2.5 * rho / max(R, 1.));
           w *= 1. + 2.2 * uLamT[l].y * rg * rg * rg * smoothstep(.1, .5, rho / max(R, 1.));
         }
+#endif
         float ds = abs(q.y - Y) / sqrt(1. + m * m) - w;
         ds = max(ds, rho - R);
         float Ri = uLamE[l].x;
@@ -568,10 +572,19 @@ float map(vec3 p, out vec3 col) {
         if (uLamB[l].w > 0.) {
           // a sheet hit very hard is riddled with holes: they open on a wavering grid, grow, run together into a web of threads,
           // and then the threads thin away. One smooth field does all of it, so nothing appears or vanishes at once
+#ifdef LITE
+          float pw = uLamB[l].w, cs = max(.11 * R, 1.3), nc = max(floor(TAU * R * .75 / cs), 6.);
+          vec2 uv = vec2(atan(q.z, q.x) / TAU * nc, rho / cs);
+          uv.y += .17 * sin(TAU * uv.x * 2. / nc * floor(nc * .25) + uLamE[l].z * 5.);
+          uv.x += .17 * sin(1.9 * uv.y + uLamE[l].z * 3.);
+          // holes fill their cells without crossing into the next, so what is left between them is a net of threads
+          float fh = -log(exp(-6. * cos(TAU * uv.x)) + exp(-6. * cos(TAU * uv.y))) / 6.;
+          ds = max(ds, (fh - (1.05 - 2.15 * pow(clamp(pw / 3.4, 0., 1.), .8))) * cs * .13);
+#else
           float pw = uLamB[l].w, cs = max(.13 * R, 1.5);
           // measured along the sheet from its middle, so the holes keep their shape on the steep wall of a deep cup
           float kk = 2. * abs(c2), kr = kk * rho;
-          float sr = kr > .05 ? .5 * (rho * sqrt(1. + kr * kr) + asinh(kr) / kk) : rho;
+          float sr = kr > .05 ? .5 * (rho * sqrt(1. + kr * kr) + log(kr + sqrt(1. + kr * kr)) / kk) : rho;
           vec2 uv = q.xz / max(rho, 1e-3) * sr / cs + uLamE[l].z * vec2(1.7, 2.9);
           uv += .22 * vec2(sin(1.7 * uv.y + uLamE[l].z * 3.), sin(1.9 * uv.x + uLamE[l].z * 5.));
           // round holes on a loose honeycomb, some opening sooner and wider than others; they grow until only the threads
@@ -579,6 +592,7 @@ float map(vec3 p, out vec3 col) {
           float f3 = cos(TAU * uv.x) + cos(TAU * dot(uv, vec2(.5, .866))) + cos(TAU * dot(uv, vec2(-.5, .866)));
           float fh = f3 * .4444 - .3333 + .45 * (vnoise(uv * .55 + 7.) - .5);
           ds = max(ds, (fh - (1.25 - 2.5 * pow(clamp(pw / 3.4, 0., 1.), .8))) * cs * .1);
+#endif
           // a sheet that is mostly holes throws less and less shadow
           if (!gRings) ds += pw * 1.6;
         }
@@ -881,6 +895,7 @@ vec3 localOpaque(vec3 p, vec3 n, vec3 rd, vec3 alb, bool hq, float sss) {
   return lit;
 }
 
+#ifndef LITE
 // stray droplets: loose beads on free-fall arcs all round the splash, each caught somewhere along its rise and fall
 float strayHit(vec3 ro, vec3 rd, out vec4 nr, out vec3 c) {
   float best = -1.;
@@ -901,6 +916,7 @@ float strayHit(vec3 ro, vec3 rd, out vec4 nr, out vec3 c) {
   }
   return best;
 }
+#endif
 vec3 render(vec3 ro, vec3 rd, out float depth) {
   vec3 acc = vec3(0.), w = vec3(1.), tint = vec3(1.);
   float spray = 0., near = 1e9, ha = 0., mIdx = 0.;
@@ -959,10 +975,12 @@ vec3 render(vec3 ro, vec3 rd, out float depth) {
     vec4 snr;
     bool liquid = false, isPool = false;
     float tS = -1., flm = 0.;
+#ifndef LITE
     if (mode == 0 && uStray.x > .5) {
       tS = strayHit(ro, rd, snr, sc3);
       if (!(tS > 0. && tS < (t > 0. ? t : tP > 0. ? tP : tA))) tS = -1.;
     }
+#endif
     if (tS > 0.) {
       t = tS; p = ro + rd * t; n = snr.xyz; col = sc3; liquid = true; mIdx = 0.;
     } else if (t > 0.) {
@@ -1006,6 +1024,7 @@ vec3 render(vec3 ro, vec3 rd, out float depth) {
       float F = .035 + .965 * fr;
       vec3 lo = localOpaque(p, n, rd, col, mode == 0, M.z);
       float trn = 0., th = 2.2;
+#ifndef LITE
       if (mode == 0 && flm > .01 && b < 2) {
         // a thin film of milky liquid lets through what is behind it: more where the ray crosses less of it, so the sheet
         // goes glassy while its rim and its thick middle stay solid
@@ -1016,6 +1035,7 @@ vec3 render(vec3 ro, vec3 rd, out float depth) {
         }
         trn = th > 2. ? 0. : exp(-th / (.08 + 1.5 * flm * flm));
       }
+#endif
       if (trn > .02) {
         acc += w * (1. - F) * (1. - trn) * lo;
         w *= (1. - F) * trn * mix(vec3(1.), col, .65);
@@ -1087,7 +1107,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.25';
+const VERSION='1.26';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -1136,6 +1156,13 @@ function adopt(s){s=s&&typeof s==='object'?s:{};const p=fit(DEF,s);
     d.ang=clamp(d.ang,0,90);d.aimH=Math.max(d.aimH,0);d.pulse=clamp(d.pulse,0,60);d.stemW=clamp(d.stemW,.4,3);d.stemFoot=clamp(d.stemFoot,0,2.5);d.fingers=clamp(Math.round(d.fingers),0,30);d.fingerLen=clamp(d.fingerLen,0,3);d.film=clamp(d.film,0,1);
     if(d.liq)d.liq.stretch=clamp(d.liq.stretch,0,1)});p.stretch=clamp(p.stretch,0,1);p.stray=clamp(p.stray,0,1);
   p.drops[0].on=true;return p}
+// Starting safely. Each start is counted until the picture has come up properly. After one bad start the simpler renderer
+// is used; after two, the saved settings are set aside as well, so a setting that upsets the graphics cannot lock the app
+let BOOT={n:0};try{BOOT=Object.assign({n:0},JSON.parse(localStorage.getItem('dropletStudio.boot')||'{}'))}catch(e){}
+const BAD=BOOT.v===VERSION?BOOT.n|0:0;let LITE=BAD>=1||BOOT.lite===VERSION,ASIDE=false,bootOK=false,drawn=0;
+function setAside(){try{const v=localStorage.getItem('dropletStudio.v1');if(v){localStorage.setItem('dropletStudio.aside',v);localStorage.removeItem('dropletStudio.v1');return true}}catch(e){}return false}
+try{if(BAD>=2)ASIDE=setAside();localStorage.setItem('dropletStudio.boot',JSON.stringify({n:BAD+1,v:VERSION,lite:BOOT.lite}))}catch(e){}
+function healthy(){if(bootOK)return;bootOK=true;try{localStorage.setItem('dropletStudio.boot',JSON.stringify({n:0,v:VERSION,lite:LITE?VERSION:undefined}))}catch(e){}}
 try{const s=JSON.parse(localStorage.getItem('dropletStudio.v1')||'null');if(s&&Array.isArray(s.drops)&&Array.isArray(s.lights))P=adopt(s)}catch(e){P=JSON.parse(JSON.stringify(DEF))}
 let saveT=0;
 function saveNow(){clearTimeout(saveT);if(seq)return;try{P.time=time;localStorage.setItem('dropletStudio.v1',JSON.stringify(P))}catch(e){}record()}
@@ -1619,6 +1646,18 @@ void main(){vec2 uv=gl_FragCoord.xy/uRes;vec4 c0=TX(uv);float r0=c0.a*uMaxR;vec3
 let bgTex=null,bgAsp=1,bgSrc=null;const PATS=['spot','grad','stripes','dots','checks','rings','bokeh','image'];
 let progS,progP,U={},UP={},dataTex,lo={},hq={},capA={},capB={};
 // shaders are compiled in the background where the browser allows it, so the app stays responsive while the studio is set up
+let glGen=0;
+// the picture could not start. If the graphics went away while it was starting, wait for them to come back (the restore
+// handler starts again); otherwise say so, and offer the two ways out
+function glFail(e){
+  if(gl.isContextLost()){glLost=true;clearTimeout(glLostT);glLostT=setTimeout(()=>{if(glLost)showFail('The graphics on this device stopped while the picture was starting.','lost')},6000);return}
+  showFail('The picture could not start on this device.',e.message)}
+function showFail(msg,why){const f=$('#fail'),box=el('div','failbox');f.textContent='';
+  box.append(el('p',null,msg),el('p','dim',BAD>=1?'This is start '+(BAD+1)+' in a row that has not worked.':'Trying again uses a simpler renderer, which usually gets it going.'));
+  const a=el('button','act pri','Try again'),b=el('button','act','Start with default settings');
+  a.onclick=()=>location.reload();b.onclick=()=>{setAside();location.reload()};
+  box.append(a,b,el('p','dim','Your photos are kept either way. Default settings puts your current ones aside; Tools can bring them back.'),el('p','dim','v'+VERSION+(LITE?' simple':'')+' · '+String(why||'').slice(0,160)));
+  f.appendChild(box);f.style.display='flex'}
 function build(fs){const p=gl.createProgram(),v=gl.createShader(gl.VERTEX_SHADER),f=gl.createShader(gl.FRAGMENT_SHADER);
   gl.shaderSource(v,VS);gl.compileShader(v);gl.shaderSource(f,fs);gl.compileShader(f);gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);return{p,f}}
 function finish(o){
@@ -1636,7 +1675,7 @@ function target(t,w,h){
   t.fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,t.fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t.tex,0);t.w=w;t.h=h;return t}
 function initGL(then){
-  const a=build($('#fs').textContent.trim()),b=build(POST),px=gl.getExtension('KHR_parallel_shader_compile');
+  const src=$('#fs').textContent.trim(),a=build(LITE?src.replace('\n','\n#define LITE\n'):src),b=build(POST),px=gl.getExtension('KHR_parallel_shader_compile'),gen=++glGen;
   dataTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,dataTex);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,TEXW,NR*6,0,gl.RGBA,gl.FLOAT,null);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
@@ -1646,9 +1685,11 @@ function initGL(then){
   if(bgSrc)setBg(bgSrc);
   gl.bindVertexArray(gl.createVertexArray());
   const wait=()=>{
+    if(gen!==glGen)return;
+    if(gl.isContextLost()){glFail(new Error('graphics lost'));return}
     if(px&&!(gl.getProgramParameter(a.p,px.COMPLETION_STATUS_KHR)&&gl.getProgramParameter(b.p,px.COMPLETION_STATUS_KHR))){setTimeout(wait,60);return}
-    try{[progS,U]=finish(a);[progP,UP]=finish(b)}catch(e){$('#fail').textContent='The renderer could not start on this device. '+e.message;$('#fail').style.display='flex';throw e}
-    then()};
+    try{[progS,U]=finish(a);[progP,UP]=finish(b)}catch(e){glFail(e);return}
+    $('#fail').style.display='none';then()};
   wait()}
 // a photo of your own as the backdrop; it stays on this device
 function setBg(cv){bgSrc=cv;bgAsp=cv.width/cv.height;gl.bindTexture(gl.TEXTURE_2D,bgTex);
@@ -1742,7 +1783,7 @@ function liveFrame(){
   target(lo,cw,ch);upload(time);
   const eco=P.quality==='save',K=P.strobe>1?P.strobe:1;
   for(let i=0;i<K;i++){if(K>1)upload(time-(K-1-i)*P.strobeGap);drawScene(lo,lw,lh,1,eco?56:QUAL.live.steps,eco?0:QUAL.live.sh,null,QUAL.live.g,i?{max:1}:null)}
-  last={k:'live',taps:P.dof>0.02?QUAL.live.taps:0,uv:[lw/cw,lh/ch]};hold=3;present()}
+  last={k:'live',taps:P.dof>0.02?QUAL.live.taps:0,uv:[lw/cw,lh/ch]};hold=3;present();drawn++}
 // tiled high quality pass, a few tiles per frame so the phone never stalls
 // flash blur: the flash stays lit for a moment, so the frame is an average of several instants
 function tilePass(j,sc){
@@ -1766,7 +1807,7 @@ function stepJob(){
     if(j.y>=j.h){j.phase=1;j.y=0}
     return}
   if(j.kind==='fine'){last={k:'fine',taps:P.dof>0.02?j.q.taps:0};hold=3;present();sync();job=null;
-    diag.fine=Math.round(performance.now()-j.t0);diag.n++;const e=gl.getError();if(e)diag.err=e;return}
+    diag.fine=Math.round(performance.now()-j.t0);diag.n++;healthy();const e=gl.getError();if(e)diag.err=e;return}
   target(capB,j.w,j.h);
   const hh=Math.min(j.th*4,j.h-j.y);drawPost(j.A.tex,capB.fbo,j.w,j.h,P.dof>0.02?j.q.taps:0,[0,j.y,j.w,hh]);j.y+=hh;sync(capB.fbo);
   if(j.y>=j.h){job=null;if(!j.label)busy('');try{j.done()}catch(e){if(seq&&seq.abort)seq.abort();busy('')}lock()}}
@@ -2517,8 +2558,13 @@ function openMore(){const l=$('#moreList'),close=()=>$('#more').classList.remove
   item('Rig recipe','Delays, drop sizes and the flash time for this shot, written out for a real drop controller.',()=>{close();const t=recipe(),p=el('pre',null,t);
     showOut('Rig recipe',p,[['Copy',()=>{navigator.clipboard&&navigator.clipboard.writeText(t)}],['Save or share',()=>give(new Blob([t],{type:'text/plain'}),'Droplet recipe.txt'),1]])});
   item('Calibrate to your rig',calOn()?'Calibration is on. Tap to change it.':'Enter your real jet height, cap width and timings so the model matches your setup.',()=>{close();openCal()});
+  {let as=null;try{as=localStorage.getItem('dropletStudio.aside')}catch(e){}
+    if(as)item('Bring back set-aside settings','The settings that were put aside when the picture failed to start. If they stop it starting again, they are put aside again.',()=>{
+      try{const p=JSON.parse(as);localStorage.removeItem('dropletStudio.aside');close();loadSetup(p);buildPanel()}catch(e){}});
+    if(LITE)item('Try the full renderer','The simpler renderer is in use, which leaves out see-through film, stray droplets and the round holes. This restarts with the full one; if it fails, the simpler one comes back.',()=>{
+      saveNow();try{localStorage.setItem('dropletStudio.boot',JSON.stringify({n:0,v:VERSION}))}catch(e){}location.reload()})}
   item('Reset every setting','Back to the starting setup.',()=>{if(!confirm('Reset every setting to the starting setup?'))return;close();setPlaying(false);P=JSON.parse(JSON.stringify(DEF));applySetup(1)}).style.color='var(--dim)';
-  l.appendChild(el('div','foot','Droplet Studio v'+VERSION+(glResets?' · picture restarted '+glResets+(glResets>1?' times':' time')+' this session':'')));
+  l.appendChild(el('div','foot','Droplet Studio v'+VERSION+(LITE?' · simpler renderer':'')+(glResets?' · picture restarted '+glResets+(glResets>1?' times':' time')+' this session':'')));
   l.appendChild(el('div','foot',canvas.width+' × '+canvas.height+' · sharpened '+diag.n+' times, last took '+diag.fine+' ms · playback detail '+Math.round(scale*100)+'% · flashes '+P.strobe+' · flash blur '+(P.flash||0)+' · code '+diag.err));
   $('#more').classList.add('on')}
 $('#moreBtn').onclick=openMore;
@@ -2535,10 +2581,10 @@ else{
     glLost=true;busy('The picture is restarting');clearTimeout(glLostT);
     glLostT=setTimeout(()=>{if(glLost){const b=$('#busy');b.textContent='The picture stopped. Tap here to restart';b.classList.add('on','tap')}},3000)});
   // going to the background: keep the latest settings, and give up a burst or clip, which cannot run unseen
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(seq)seq.stop=true;saveNow()}else if(gl.isContextLost()&&!glLost)canvas.dispatchEvent(new Event('webglcontextlost'));else request()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(seq)seq.stop=true;saveNow();if(drawn>2&&!glLost&&!gl.isContextLost())healthy()}else if(gl.isContextLost()&&!glLost)canvas.dispatchEvent(new Event('webglcontextlost'));else request()});
   canvas.addEventListener('webglcontextrestored',()=>{clearTimeout(glLostT);lo={};hq={};capA={};capB={};last=null;glResets++;
-    initGL(()=>{glLost=false;$('#busy').classList.remove('tap');busy('');scale=.3;ceil=.6;layout();request()})});
-  setTimeout(()=>initGL(()=>{
+    initGL(()=>{glLost=false;$('#busy').classList.remove('tap');busy('');if(!ready){startUp();return}scale=.3;ceil=.6;layout();request()})});
+  const startUp=()=>{
     busy('');
     scene=buildScene(P);
     try{const b=localStorage.getItem('dropletStudio.bg');if(b)loadBg(b,false);else if(P.bgp.pat==='image')P.bgp.pat='spot'}catch(e){}
@@ -2548,7 +2594,10 @@ else{
     record();ready=true;
     if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
     if(!window.__noLoop)requestAnimationFrame(loop);
-  }),40);
+    setTimeout(()=>{if(drawn>2&&!glLost&&!gl.isContextLost())healthy()},9000);
+    if(ASIDE||LITE){const m=ASIDE?'Started with default settings after two failed starts. Tools can bring yours back.':'Using the simpler renderer after a failed start. See the end of Tools.';const t=el('div','toast',m);$('#busy').parentNode.appendChild(t);setTimeout(()=>t.remove(),9000)}
+  };
+  setTimeout(()=>initGL(startUp),40);
 }
 </script>
 </body>

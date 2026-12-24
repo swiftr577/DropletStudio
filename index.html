@@ -568,13 +568,17 @@ float map(vec3 p, out vec3 col) {
         if (uLamB[l].w > 0.) {
           // a sheet hit very hard is riddled with holes: they open on a wavering grid, grow, run together into a web of threads,
           // and then the threads thin away. One smooth field does all of it, so nothing appears or vanishes at once
-          float pw = uLamB[l].w, cs = max(.11 * R, 1.3), nc = max(floor(TAU * R * .75 / cs), 6.);
-          vec2 uv = vec2(atan(q.z, q.x) / TAU * nc, rho / cs);
-          uv.y += .17 * sin(TAU * uv.x * 2. / nc * floor(nc * .25) + uLamE[l].z * 5.);
-          uv.x += .17 * sin(1.9 * uv.y + uLamE[l].z * 3.);
-          // holes fill their cells without crossing into the next, so what is left between them is a net of threads
-          float fh = -log(exp(-6. * cos(TAU * uv.x)) + exp(-6. * cos(TAU * uv.y))) / 6.;
-          ds = max(ds, (fh - (1.05 - 2.15 * pow(clamp(pw / 3.4, 0., 1.), .8))) * cs * .13);
+          float pw = uLamB[l].w, cs = max(.13 * R, 1.5);
+          // measured along the sheet from its middle, so the holes keep their shape on the steep wall of a deep cup
+          float kk = 2. * abs(c2), kr = kk * rho;
+          float sr = kr > .05 ? .5 * (rho * sqrt(1. + kr * kr) + asinh(kr) / kk) : rho;
+          vec2 uv = q.xz / max(rho, 1e-3) * sr / cs + uLamE[l].z * vec2(1.7, 2.9);
+          uv += .22 * vec2(sin(1.7 * uv.y + uLamE[l].z * 3.), sin(1.9 * uv.x + uLamE[l].z * 5.));
+          // round holes on a loose honeycomb, some opening sooner and wider than others; they grow until only the threads
+          // between three neighbours are left, and then those go too
+          float f3 = cos(TAU * uv.x) + cos(TAU * dot(uv, vec2(.5, .866))) + cos(TAU * dot(uv, vec2(-.5, .866)));
+          float fh = f3 * .4444 - .3333 + .45 * (vnoise(uv * .55 + 7.) - .5);
+          ds = max(ds, (fh - (1.25 - 2.5 * pow(clamp(pw / 3.4, 0., 1.), .8))) * cs * .1);
           // a sheet that is mostly holes throws less and less shadow
           if (!gRings) ds += pw * 1.6;
         }
@@ -1083,7 +1087,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.24';
+const VERSION='1.25';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));

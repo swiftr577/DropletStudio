@@ -1105,9 +1105,778 @@ void main() {
   o = vec4(tot, coc);
 }
 </script>
+<script id="fs0" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+out vec4 o;
+
+#define NS 4
+#define NL 4
+#define NR 8
+#define ND 6
+const float TAU = 6.28318530718;
+
+uniform vec2 uRes;
+uniform vec3 uCam;
+uniform mat3 uCM;
+uniform float uTan;
+uniform vec2 uEr;
+uniform float uFocus, uAper;
+uniform int uAA, uSteps, uZero;
+uniform sampler2D uData;
+
+uniform vec4 uSysA[NS], uSysB[NS], uRip[NS*3], uCrA[NS], uCrB[NS], uCrW[NS], uJetA[NS], uJetB[NS], uJetC[NS];
+uniform vec3 uSysCol[NS];
+uniform vec4 uLamA[NL], uLamB[NL], uLamC[NL], uLamD[NL], uLamE[NL], uLamW[NL];
+uniform vec3 uLamCol[NL], uLamCol2[NL];  // the drop's liquid, and the jet's liquid on the underside
+uniform vec4 uLamH[NL];   // a hole punched through the sheet: centre xz, radius, edge thickness
+uniform vec4 uRingBB[NR], uRingP[NR];
+uniform vec4 uDrop[ND];
+uniform vec3 uDropCol[ND];
+uniform vec4 uBnd;
+uniform vec2 uHr;
+uniform vec4 uWav;
+uniform vec4 uBead[NS];
+uniform float uDropZ[ND];
+uniform vec4 uLamP[NL];   // off-centre direction xy, world z, material
+uniform vec2 uSysP[NS];   // pool level at the splash, world z
+uniform vec4 uCrF[NS], uJetO[NS];  // crown forward bias xy, knock height z; jet base offset xy, knock shove zw
+uniform mat3 uLamR[NL];
+uniform vec3 uDropN[ND];
+uniform float uDep;
+uniform float uSoft, uHaze;
+uniform vec2 uJit;
+vec3 gC;
+uniform int uPSteps;
+float gS;
+bool gRings = true;
+
+uniform vec3 uPool, uBg, uBgGlow, uBasin;
+uniform vec3 uGRA;   // backdrop intensity, realism, backdrop image shape
+#define uGlow uGRA.x
+#define uReal uGRA.y
+#define uBgAsp uGRA.z
+uniform vec4 uUW;    // underwater lamp: centre xz, radius, 1 when lit
+uniform vec3 uUWC;   // its colour times its power
+uniform int uPat;
+uniform vec4 uPatP;
+uniform sampler2D uBgTex;
+// one material per liquid: the pool, then drops 1 to 3. Each: type (0 opaque, 1 clear, 2 metal), softness, translucency, dye density
+uniform vec4 uMats[7];
+uniform float uDropM[ND];
+float gMat, gM2;
+#define uMat uMats[0]
+uniform vec4 uBasinP;  // inner radius, outer radius, rim height, table height
+uniform vec4 uBasinM;  // F0, metal, pool depth, roughness
+#define ML 4
+uniform int uNL, uShSteps;
+uniform float uShadow;
+uniform vec2 uShG;
+uniform vec3 uLDir[ML], uLTx[ML], uLTy[ML], uLCol[ML], uLDif[ML], uLSize[ML];
+uniform float uLShK[ML];
+
+float smin(float a, float b, float k) { float h = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, h) - k * h * (1. - h); }
+float smax(float a, float b, float k) { return -smin(-a, -b, k); }
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h21(i), h21(i + vec2(1., 0.)), f.x), mix(h21(i + vec2(0., 1.)), h21(i + vec2(1., 1.)), f.x), f.y);
+}
+// open-water swell: four wave trains that travel at their natural speeds, with sharpened crests
+float wav(vec2 p) {
+  float a = dot(p, vec2(.035, .105)) + uWav.y + 1.3, b = dot(p, vec2(-.06, .164)) + uWav.y * 1.256 + 4.1;
+  return .5 * (sin(a) - .22 * cos(2. * a)) + .28 * (sin(b) - .22 * cos(2. * b))
+    + .14 * sin(dot(p, vec2(.19, .226)) + uWav.y * 1.634 + .7) + .08 * sin(dot(p, vec2(-.043, .49)) + uWav.y * 2.11 + 2.9);
+}
+float foam(vec2 p) {
+  if (uWav.z <= 0.) return 0.;
+  float c = smoothstep(.3, 1.05, wav(p));
+  vec2 s = p * vec2(.45, 1.25);
+  float n = vnoise(s * .9 + uWav.y * .3) * .5 + vnoise(s * 2.7 - uWav.y * .2) * .5;
+  return uWav.z * c * smoothstep(.4, .58, n + .22 * c);
+}
+void opU(inout float d, inout vec3 c, float d2, vec3 c2, float k) {
+  if (d2 < gS) { gS = d2; gC = c2; }
+  float h = clamp(.5 + .5 * (d2 - d) / k, 0., 1.);
+  if (h < .5) gMat = gM2;
+  d = mix(d2, d, h) - k * h * (1. - h);
+  c = mix(c2, c, h);
+}
+vec3 toEnv(vec3 d) { return vec3(uEr.x * d.x - uEr.y * d.z, d.y, uEr.y * d.x + uEr.x * d.z); }
+vec3 fromEnv(vec3 d) { return vec3(uEr.x * d.x + uEr.y * d.z, d.y, -uEr.y * d.x + uEr.x * d.z); }
+
+// ---------------------------------------------------------------- pool surface
+float poolH(vec2 xz) {
+  float h = 0.;
+  if (uWav.x > 0.) h = uWav.x * wav(xz);
+  for (int s = uZero; s < NS; s++) {
+    if (uSysA[s].y < .5) continue;
+    vec2 dd = xz - vec2(uSysA[s].x, uSysP[s].y);
+    float r2 = dot(dd, dd);
+    float rs = sqrt(r2 + .36);
+    float Rc = uSysA[s].z;
+    float cr = uSysA[s].w * exp(-1.3 * r2 / (Rc * Rc));
+    h -= cr > 0. ? uDep * tanh(cr / uDep) : cr;
+    float l = (rs - uSysB[s].y) / uSysB[s].z;
+    h += uSysB[s].x * exp(-l * l);
+    for (int j = uZero; j < 3; j++) {
+      vec4 rp = uRip[s * 3 + j];
+      if (rp.z == 0.) continue;
+      float e = (rs - rp.x) / rp.y;
+      h += rp.z * exp(-e * e) * cos(rp.w * (rs - rp.x));
+    }
+  }
+  return h;
+}
+
+// uneven rims: two- and three-lobed wobble around the axis
+float wob(vec4 W, float c, float s) {
+  vec2 z2 = vec2(c * c - s * s, 2. * c * s);
+  vec2 z3 = vec2(z2.x * c - z2.y * s, z2.x * s + z2.y * c);
+  return dot(z2, W.xy) + dot(z3, W.zw);
+}
+vec3 poolCol(vec2 xz) {
+  vec3 col = uPool;
+  for (int s = uZero; s < NS; s++) {
+    if (uSysA[s].y < .5) continue;
+    vec2 dd = xz - vec2(uSysA[s].x, uSysP[s].y);
+    float Rc = uSysA[s].z;
+    col = mix(col, uSysCol[s], uSysB[s].w * exp(-dot(dd, dd) / (Rc * Rc * .7)));
+  }
+  return col;
+}
+// first crossing of a ray with the pool surface (ripples can hide what is behind them)
+float poolTrace(vec3 ro, vec3 rd, float tmax) {
+  if (rd.y > -1e-5) return -1.;
+  float t = max((uHr.x - ro.y) / rd.y, .02);
+  float tEnd = min((uHr.y - ro.y) / rd.y, tmax);
+  if (t >= tEnd) return -1.;
+  vec3 p = ro + rd * t;
+  float ph = p.y - poolH(p.xz), pt = t;
+  if (ph < 0.) return t;
+  for (int i = uZero; i < uPSteps; i++) {
+    t = min(t + clamp(ph / (.9 - rd.y) * .9, .2 + .0012 * t, 6.), tEnd);
+    p = ro + rd * t;
+    float hh = p.y - poolH(p.xz);
+    if (hh < 0.) {
+      float a = pt, b = t, fa = ph, fb = hh;
+      for (int j = uZero; j < 5; j++) {
+        float m = a + (b - a) * clamp(fa / (fa - fb), .1, .9);
+        vec3 q = ro + rd * m;
+        float fm = q.y - poolH(q.xz);
+        if (fm < 0.) { b = m; fb = fm; } else { a = m; fa = fm; }
+      }
+      return a + (b - a) * fa / (fa - fb);
+    }
+    if (t >= tEnd) return tmax < tEnd + 1e-3 ? -1. : t;
+    pt = t; ph = hh;
+  }
+  return t;
+}
+
+// ---------------------------------------------------------------- finger / satellite rings
+float ringD(vec3 q, int ring) {
+  vec4 bb = uRingBB[ring];
+  float rho = length(q.xz);
+  vec2 bd = vec2(max(bb.x - rho, rho - bb.y), max(bb.z - q.y, q.y - bb.w));
+  float dB = length(max(bd, 0.));
+  if (dB > 6.) return dB;
+  float N = uRingP[ring].x, fr = uRingP[ring].y;
+  float a = TAU / N;
+  float ang = atan(q.z, q.x);
+  float fi = floor(ang / a + .5);
+  float side = (ang - fi * a) >= 0. ? 1. : -1.;
+  float d = 1e5;
+  for (int j = uZero; j < 3; j++) {
+    float id = fi + (j == 0 ? 0. : j == 1 ? side : -side);
+    int ii = int(mod(id + N, N) + .5);
+    if (ii >= int(N + .5)) ii = 0;
+    int row = ring * 6;
+    vec4 e = texelFetch(uData, ivec2(ii, row + 5), 0);
+    float la = ang - id * a - e.x;
+    vec3 l = vec3(rho * cos(la), q.y, rho * sin(la));
+    float dd = 1e5;
+    if (fr > 1e-3 && j < 2) {
+      // a ligament: fat where it leaves the rim, thin at the neck, bowed by its own flight
+      vec4 f = texelFetch(uData, ivec2(ii, row), 0);
+      vec4 m = texelFetch(uData, ivec2(ii, row + 1), 0);
+      vec2 pa = l.xy - f.xy, ba = m.xy - f.xy;
+      float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0., 1.);
+      float d1 = length(vec3(pa - ba * h, l.z)) - mix(fr * e.y * 1.4, m.z, h);
+      pa = l.xy - m.xy; ba = f.zw - m.xy;
+      h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0., 1.);
+      float d2 = length(vec3(pa - ba * h, l.z)) - mix(m.z, m.w, h);
+      dd = smin(d1, d2, .16);
+    }
+    for (int k = 2 + uZero; k < 5; k++) {
+      vec4 g = texelFetch(uData, ivec2(ii, row + k), 0);
+      if (g.w > 0.) dd = smin(dd, length(l - g.xyz) - g.w, min(.22, g.w * .9));
+    }
+    d = min(d, dd);
+  }
+  return d;
+}
+
+// ---------------------------------------------------------------- the liquid
+float map(vec3 p, out vec3 col) {
+  col = uPool;
+  // shadow rays climb away from the pool, so the pool itself cannot block them: leaving it out lets them reach the splash
+  float d = gRings ? (p.y - poolH(p.xz)) * .7 : 1e5;
+  gS = 1e9;
+  gMat = 0.; gM2 = 0.;
+
+  for (int s = uZero; s < NS; s++) {
+    if (uSysA[s].y < .5) continue;
+    vec3 q = p - vec3(uSysA[s].x, uSysP[s].x, uSysP[s].y);
+    float rho = length(q.xz);
+    vec3 sc = uSysCol[s];
+    float Rc = uSysA[s].z;
+    col = mix(col, sc, uSysB[s].w * exp(-rho * rho / (Rc * Rc * .7)));
+    // crown
+    if (uCrB[s].w > .5) {
+      vec4 c = uCrA[s];
+      float wb = wob(uCrW[s], q.x / max(rho, 1e-3), q.z / max(rho, 1e-3)) + dot(uCrF[s].xy, q.xz) / max(rho, 1e-3);
+      c.y *= 1. + .6 * wb; c.z *= max(1. + 1.6 * wb, .2);
+      vec2 a2 = vec2(c.x, uCrB[s].z), b2 = vec2(c.y, c.z);
+      vec2 pa = vec2(rho, q.y) - a2, ba = b2 - a2;
+      float hh = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.);
+      float dw = length(pa - ba * hh) - mix(c.w * 2.2, c.w, hh);
+      float dr = length(vec2(rho - c.y, q.y - c.z)) - uCrB[s].x;
+      float dc = smin(dw, dr, .25);
+      opU(d, col, dc, mix(uPool, sc, .4), .9);
+    }
+    // jet
+    if (uJetB[s].z > .5) {
+      vec4 j = uJetA[s];
+      float yt = j.x - j.y;
+      float yy = max(q.y, -3.);
+      float yo = max(q.y, 0.);
+      vec3 qj = q;
+      float ku = yo / uCrF[s].z, kt = yt / uCrF[s].z;
+      qj.xz -= uJetO[s].xy + vec2(uJetC[s].x * yo + uJetC[s].y * yo * yo, uJetC[s].z * yo) + uJetO[s].zw * (ku < 1. ? ku * ku : 1. + .6 * (ku - 1.));
+      float rhoj = length(qj.xz);
+      float ry = j.z * (1. - .22 * clamp(yy / max(j.x, 1.), 0., 1.)) + j.w * exp(-yy / uJetB[s].x);
+      float nk = (q.y - (yt - 2.7 * j.y)) / (1.3 * j.y);
+      ry *= 1. - uJetB[s].y * exp(-nk * nk);
+      float dcol = (rhoj - ry) * .8 * uJetC[s].w;
+      vec2 kp = uJetO[s].zw * (kt < 1. ? kt * kt : 1. + .6 * (kt - 1.)), ks = uJetO[s].zw * ((kt < 1. ? 2. * kt : .6) / uCrF[s].z);
+      vec3 jax = normalize(vec3(uJetC[s].x + 2. * uJetC[s].y * yt + ks.x, 1., uJetC[s].z + ks.y));
+      vec3 qt = q - vec3(uJetO[s].x + uJetC[s].x * yt + uJetC[s].y * yt * yt + kp.x, yt, uJetO[s].y + uJetC[s].z * yt + kp.y);
+      dcol = smax(dcol, dot(qt, jax), .5 * j.y);
+      float dt = length(qt) - j.y * (.5 + .5 * uJetC[s].w);
+      float dj = smin(dcol, dt, .7 * j.y);
+      vec3 jc = mix(uPool, sc, uJetB[s].w * smoothstep(0., .6 * j.x + .5, q.y));
+      opU(d, col, dj, jc, 1.1);
+    }
+    // the bead a thin jet pinches off its tip
+    if (uBead[s].z > 0.) {
+      vec3 qb = p - vec3(uBead[s].x, uSysP[s].x + uBead[s].y, uSysP[s].y + uBead[s].w);
+      opU(d, col, length(qb) - uBead[s].z, mix(uPool, sc, .9), .4 * uBead[s].z);
+    }
+  }
+
+  for (int l = uZero; l < NL; l++) {
+    if (uLamA[l].w < .5) continue;
+    vec3 q = uLamR[l] * (p - vec3(uLamA[l].x, uLamA[l].y, uLamP[l].z));
+    float rho = length(q.xz);
+    if (uLamA[l].w > 1.5) {
+      float cd = dot(q.xz, uLamP[l].xy) / max(rho, 1e-3);
+      float R = uLamA[l].z * max(1. + uLamB[l].z * cd + wob(uLamW[l], cd, (q.z * uLamP[l].xy.x - q.x * uLamP[l].xy.y) / max(rho, 1e-3)), .12);
+      float c2 = uLamB[l].x, tl = uLamB[l].y;
+      float YR = c2 * R * R + tl * R * cd;
+      vec2 rq = vec2(rho - R, q.y - YR);
+      float dl = 1e5;
+      // the rim gathers the sheet's liquid into a tube, which then beads up into drops that fall
+      if (uLamC[l].z > 1e-3) dl = length(rq) - uLamC[l].z;
+      // the ring of small drops is left out of shadow rays, like the flying beads: the soft-shadow estimate would give each a blot as wide as a cap's
+      if (uLamD[l].z > 0. && gRings) {
+        float nb = uLamD[l].w;
+        float an = atan(q.z, q.x) / TAU * nb + uLamE[l].z;
+        float idx = floor(an + .5);
+        float hb = h21(vec2(mod(idx, nb), uLamE[l].z + 3.));
+        float h2 = h21(vec2(mod(idx, nb), 9.1));
+        float arc = (an - idx - (hb - .5) * .5) * TAU * R / nb;
+        float db = length(vec3(rq.x - (h2 - .5) * uLamE[l].w * 1.4, rq.y - (hb - .5) * uLamE[l].w * 1.6, arc)) - uLamD[l].z * (.6 + .8 * h2 * h2);
+        dl = smin(dl, db * .85, .25);
+      }
+      if (uLamA[l].w > 2.5) {
+        float rr = min(rho, R);
+        float Y = c2 * rr * rr + tl * rr * cd;
+        float m = 2. * c2 * rr + tl * cd;
+        float w = uLamC[l].y + (uLamC[l].x - uLamC[l].y) * exp(-rho / uLamD[l].y);
+        float ds = abs(q.y - Y) / sqrt(1. + m * m) - w;
+        ds = max(ds, rho - R);
+        float Ri = uLamE[l].x;
+        if (Ri > 0.) {
+          ds = max(ds, Ri - rho);
+          ds = smin(ds, length(vec2(rho - Ri, q.y - (c2 * Ri * Ri + tl * Ri * cd))) - uLamE[l].y, .15);
+        }
+        vec4 hh = uLamH[l];
+        if (hh.z > 0.) {
+          // a hole spreading from where a later drop went through, with the film gathered into its edge
+          float rh = length(q.xz - hh.xy);
+          ds = max(ds, hh.z - rh);
+          ds = smin(ds, length(vec2(rh - hh.z, q.y - Y)) - hh.w, .12);
+        }
+        if (uLamB[l].w > 0.) {
+          // a sheet hit very hard is riddled with holes: they open on a wavering grid, grow, run together into a web of threads,
+          // and then the threads thin away. One smooth field does all of it, so nothing appears or vanishes at once
+          float pw = uLamB[l].w, cs = max(.11 * R, 1.3), nc = max(floor(TAU * R * .75 / cs), 6.);
+          vec2 uv = vec2(atan(q.z, q.x) / TAU * nc, rho / cs);
+          uv.y += .17 * sin(TAU * uv.x * 2. / nc * floor(nc * .25) + uLamE[l].z * 5.);
+          uv.x += .17 * sin(1.9 * uv.y + uLamE[l].z * 3.);
+          // holes fill their cells without crossing into the next, so what is left between them is a net of threads
+          float fh = -log(exp(-6. * cos(TAU * uv.x)) + exp(-6. * cos(TAU * uv.y))) / 6.;
+          ds = max(ds, (fh - (1.05 - 2.15 * pow(clamp(pw / 3.4, 0., 1.), .8))) * cs * .13);
+          // a sheet that is mostly holes throws less and less shadow
+          if (!gRings) ds += pw * 1.6;
+        }
+        dl = smin(ds, dl, .2);
+      }
+      // two liquids: the drop's on the upper face, the jet's underneath, drawn out into streaks toward the rim
+      vec3 lc = uLamCol[l];
+      gM2 = uLamP[l].w;
+      if (dl < 1.) {
+        float rr2 = min(rho, R), an = atan(q.z, q.x);
+        float up = smoothstep(-.06, .06, q.y - (c2 * rr2 * rr2 + tl * rr2 * cd));
+        float st = .5 + .5 * sin(an * 11. + uLamE[l].z * 3. + 2.6 * sin(an * 3. + uLamE[l].z) + 1.3 * sin(an * 7. - 2. * uLamE[l].z));
+        float rim = smoothstep(.25, 1., rho / max(R, .1));
+        float fd = mix(.1 + .3 * rim * st, 1. - .42 * rim * smoothstep(.62, .95, st), up);
+        lc = mix(uLamCol2[l], uLamCol[l], fd);
+        if (fd < .5) gM2 = 0.;
+      }
+      opU(d, col, dl, lc, .8);
+    }
+  }
+  if (gRings) for (int r = uZero; r < NR; r++) {
+    if (uRingBB[r].y <= 0.) continue;
+    vec3 ax, rc;
+    if (r < NS) { ax = p - vec3(uSysA[r].x, uSysP[r].x, uSysP[r].y); rc = mix(uPool, uSysCol[r], .4); gM2 = 0.; }
+    else { int l = r - NS; ax = uLamR[l] * (p - vec3(uLamA[l].x, uLamA[l].y, uLamP[l].z)); rc = mix(uLamCol2[l], uLamCol[l], .6); gM2 = uLamP[l].w; }
+    opU(d, col, ringD(ax, r), rc, .29);
+  }
+
+  for (int i = uZero; i < ND; i++) {
+    vec4 dp = uDrop[i];
+    if (dp.z <= 0.) continue;
+    vec3 q3 = p - vec3(dp.x, dp.y, uDropZ[i]);
+    // a spheroid about its own axis, which is the sheet's axis while the drop flattens onto it
+    float qh = dot(q3, uDropN[i]);
+    vec2 q = vec2(length(q3 - qh * uDropN[i]), qh), r = dp.zw;
+    float k0 = length(q / r), k1 = length(q / (r * r));
+    float dd = k0 < 1e-4 ? -min(r.x, r.y) : k0 * (k0 - 1.) / k1;
+    gM2 = uDropM[i];
+    opU(d, col, dd, uDropCol[i], .45);
+  }
+  return d;
+}
+
+vec3 gHitC; float gHitM;
+vec3 calcN(vec3 p) {
+  vec3 n = vec3(0.), c;
+  for (int i = uZero; i < 5; i++) {
+    vec3 e = i < 4 ? .5773 * (2. * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.) : vec3(0.);
+    float v = map(p + .012 * e, c);
+    if (i < 4) n += e * v; else { gHitC = c; gHitM = gMat; }
+  }
+  return normalize(n);
+}
+
+// ---------------------------------------------------------------- studio
+float pattern(vec2 g) {
+  float sz = uPatP.x, so = uPatP.y;
+  if (uPat == 0) return exp(-dot(g, g) * 5. / (sz * sz));
+  vec2 r = vec2(uPatP.z * g.x + uPatP.w * g.y, -uPatP.w * g.x + uPatP.z * g.y);
+  if (uPat == 1) { float w = .04 + .5 * so; return smoothstep(-w, w, r.y / sz); }
+  vec2 u = r / (.08 * sz);
+  float w = .05 + .95 * so;
+  if (uPat == 2) return smoothstep(-w, w, sin(6.28318 * u.x));
+  if (uPat == 3) { float e = .02 + .22 * so; return 1. - smoothstep(.28 - e, .28 + e, length(fract(u) - .5)); }
+  if (uPat == 4) return smoothstep(-w, w, sin(3.14159 * u.x) * sin(3.14159 * u.y));
+  if (uPat == 5) return smoothstep(-w, w, sin(4.4 * length(u)));
+  float p = 0.;
+  for (int k = uZero; k < 2; k++) {
+    vec2 v = u * (.33 + .22 * float(k)) + float(k) * 17.3;
+    vec2 id = floor(v), f = fract(v) - .5;
+    float hh = h21(id);
+    if (hh > .3) {
+      vec2 c = f - (vec2(h21(id + 3.1), h21(id + 7.7)) - .5) * .4;
+      float rr = .14 + .2 * h21(id + 1.3), e = .015 + .16 * so;
+      p += (.35 + .65 * hh) * (1. - smoothstep(rr - e, rr + e, length(c)));
+    }
+  }
+  return min(p, 1.);
+}
+vec3 backdrop(vec3 d) {
+  float bz = smoothstep(-.05, .3, -d.z);
+  vec2 q = d.xy / max(-d.z, .25);
+  vec2 g = q - vec2(0., .1);
+  vec3 bg;
+  if (uPat == 7) {
+    vec2 r = vec2(uPatP.z * g.x + uPatP.w * g.y, -uPatP.w * g.x + uPatP.z * g.y) / (.62 * uPatP.x);
+    vec3 t = textureLod(uBgTex, vec2(r.x / uBgAsp, r.y) + .5, uPatP.y * 7.).rgb;
+    bg = mix(uBg, pow(t, vec3(2.2)), uGlow);
+  } else bg = mix(uBg, uBgGlow, uGlow * pattern(g));
+  bg *= 1. + uReal * .14 * (vnoise(q * 2.3 + 4.) + .5 * vnoise(q * 6.1) - .75);
+  bg *= 1. - .45 * smoothstep(.1, 1.1, length(q));
+  vec3 room = uBg * .22 + .05 + .1 * max(d.y, 0.);
+  return mix(room, bg, bz);
+}
+vec3 envLight(vec3 d, float rough) {
+  vec3 c = backdrop(d);
+  float sf = .014 + rough;
+  for (int i = uZero; i < uNL; i++) {
+    float dl = dot(d, uLDir[i]);
+    if (dl > 0.01) {
+      vec2 uv = vec2(dot(d, uLTx[i]), dot(d, uLTy[i])) / dl;
+      float m;
+      if (uLSize[i].z > .5) { float rr = length(uv / uLSize[i].xy); float e = sf / uLSize[i].x; m = smoothstep(1. + e, 1. - e, rr); }
+      else m = smoothstep(uLSize[i].x + sf, uLSize[i].x - sf, abs(uv.x)) * smoothstep(uLSize[i].y + sf, uLSize[i].y - sf, abs(uv.y));
+      c += uLCol[i] * m;
+    }
+  }
+  return c;
+}
+vec3 diffuseLight(vec3 ne, float wrap) {
+  vec3 d = vec3(0.);
+  for (int i = uZero; i < uNL; i++) d += uLDif[i] * max(0., (dot(ne, uLDir[i]) + wrap) / (1. + wrap));
+  return d;
+}
+vec3 ambient(vec3 ne) {
+  vec3 hi = mix(uBg, uBgGlow, .5 * uGlow) * .6 + .16;
+  return mix(vec3(.13), hi, .5 - .5 * ne.z) * (.8 + .2 * ne.y);
+}
+
+// basin, table and flat pool, found analytically
+float analytic(vec3 ro, vec3 rd, out int ty, out vec3 n) {
+  float best = 1e9; ty = 0; n = vec3(0., 1., 0.);
+  float Ri = uBasinP.x, Ro = uBasinP.y, yr = uBasinP.z, yt = uBasinP.w;
+  if (rd.y < -1e-6) {
+    float t = -ro.y / rd.y;
+    if (t > 0.) { vec2 q = ro.xz + rd.xz * t; if (dot(q, q) < Ri * Ri) { best = t; ty = 1; } }
+    t = (yr - ro.y) / rd.y;
+    if (t > 0. && t < best) { vec2 q = ro.xz + rd.xz * t; float r2 = dot(q, q); if (r2 >= Ri * Ri && r2 <= Ro * Ro) { best = t; ty = 2; } }
+    t = (yt - ro.y) / rd.y;
+    if (t > 0. && t < best) { vec2 q = ro.xz + rd.xz * t; if (dot(q, q) > Ro * Ro) { best = t; ty = 3; } }
+  }
+  float a = dot(rd.xz, rd.xz);
+  if (a > 1e-8) {
+    float b = dot(ro.xz, rd.xz);
+    float c = dot(ro.xz, ro.xz) - Ro * Ro;
+    float h = b * b - a * c;
+    if (h > 0.) {
+      float t = (-b - sqrt(h)) / a;
+      if (t > 0. && t < best) { float y = ro.y + rd.y * t; if (y > yt && y < yr) { best = t; ty = 2; vec2 q = (ro.xz + rd.xz * t) / Ro; n = vec3(q.x, 0., q.y); } }
+    }
+    c = dot(ro.xz, ro.xz) - Ri * Ri;
+    h = b * b - a * c;
+    if (h > 0.) {
+      float t = (-b + sqrt(h)) / a;
+      if (t > 0. && t < best) { float y = ro.y + rd.y * t; if (y > -.6 && y < yr) { best = t; ty = 2; vec2 q = (ro.xz + rd.xz * t) / Ri; n = vec3(-q.x, 0., -q.y); } }
+    }
+  }
+  return best;
+}
+
+// A lamp on the basin floor, shining up. How much reaches a point depends on how much of the pool's liquid is in the way:
+// clear liquid absorbs along a straight path, milky liquid passes it on by scattering, liquid metal stops it.
+vec3 underT(float thick) {
+  if (uMat.x > 1.5) return vec3(0.);
+  if (uMat.x > .5) return exp(-thick * uMat.w * (1.02 - uPool));
+  return exp(-thick * (.036 + .15 * (1. - uMat.z)) * sqrt(1.05 - uPool));
+}
+float underG(vec2 xz, float spread) {
+  float R = uUW.z + spread;
+  vec2 d = xz - uUW.xy;
+  float q = 1. + dot(d, d) / (R * R);
+  return uUW.z / (R * q * q);
+}
+vec3 underGlow(vec2 xz, float thick) { return uUWC * underG(xz, .5 * thick) * underT(thick); }
+vec3 floorCol(vec3 p, vec3 rr, vec3 tint) {
+  float t = max((-uBasinM.z - p.y) / min(rr.y, -.05), 0.);
+  vec3 lit = uBasin * (diffuseLight(vec3(0., 1., 0.), .2) + ambient(vec3(0., 1., 0.)));
+  vec3 ab = exp(-t * uMat.w * (1.02 - tint));
+  vec3 c = lit * ab + tint * .05 * (1. - ab);
+  if (uUW.w > .5) {
+    // the lamp seen through the water, its light on the floor around it, and the glow it gives tinted water
+    vec2 d = p.xz + rr.xz * t - uUW.xy;
+    float r = length(d), R = uUW.z, q = 1. + r * r / (R * R);
+    c += uUWC * ab * (smoothstep(R * 1.04, R * .62, r) * (.55 + .65 / q) + (.08 + .5 * uBasin) / (q * q));
+    c += tint * uUWC * underG(p.xz, .5 * uBasinM.z) * .35 * (1. - ab);
+  }
+  return c;
+}
+
+vec3 shadeAnalytic(vec3 ro, vec3 rd, float t, int ty, vec3 n) {
+  if (ty == 0) return envLight(toEnv(rd), 0.);
+  vec3 p = ro + rd * t;
+  float r = length(p.xz);
+  vec2 rad = p.xz / max(r, 1e-3);
+  if (ty == 1) {
+    vec3 R = reflect(rd, n);
+    float F = .03 + .97 * pow(1. - max(-rd.y, 0.), 5.);
+    vec3 e = envLight(toEnv(R), uMat.y);
+    if (uMat.x > 1.5) return (uPool + (1. - uPool) * (F - .03)) * e;
+    vec3 loc = uMat.x > .5 ? floorCol(p, refract(rd, n, .75), uPool) : uPool * (diffuseLight(toEnv(n), .4) + ambient(toEnv(n)));
+    if (uUW.w > .5 && uMat.x < .5) loc += mix(vec3(1.), uPool, .5) * underGlow(p.xz, uBasinM.z) * 1.8;
+    return mix(loc, e, F);
+  }
+  if (ty == 3) {
+    float sh = 1. - .6 * exp(-(r - uBasinP.y) / 18.);
+    vec3 e = toEnv(rd);
+    vec3 m = vec3(e.x, -e.y, e.z);
+    vec3 bd = backdrop(m);
+    return (bd + (envLight(m, .18) - bd) * .6) * sh * (1. - .3 * smoothstep(0., .35, -rd.y));
+  }
+  if (n.y > .5) {
+    float e = smoothstep(uBasinP.y - 1.3, uBasinP.y, r) - smoothstep(uBasinP.x + 1.3, uBasinP.x, r);
+    n = normalize(vec3(rad.x * e, 1. - .55 * abs(e), rad.y * e));
+  } else {
+    float e = smoothstep(uBasinP.z - 1.3, uBasinP.z, p.y);
+    n = normalize(n + vec3(0., e * 1.3, 0.));
+  }
+  vec3 ne = toEnv(n);
+  vec3 R = reflect(rd, n);
+  float ndv = max(dot(n, -rd), 0.);
+  vec3 e = envLight(toEnv(R), uBasinM.w);
+  if (uBasinM.y > .5) return (uBasin + (1. - uBasin) * pow(1. - ndv, 5.)) * (e + .25 * ambient(ne));
+  float F = uBasinM.x + (1. - uBasinM.x) * pow(1. - ndv, 5.);
+  return mix(uBasin * (diffuseLight(ne, .15) + ambient(ne)), e, F);
+}
+
+vec3 bgScene(vec3 ro, vec3 rd) {
+  int ty; vec3 n;
+  float t = analytic(ro, rd, ty, n);
+  return shadeAnalytic(ro, rd, t, ty, n);
+}
+
+bool bound(vec3 ro, vec3 rd, out float tn, out float tf) {
+  tn = 0.; tf = 0.;
+  if (uBnd.y <= 0.) return false;
+  vec2 oc = ro.xz - vec2(uBnd.x, 0.);
+  float a = dot(rd.xz, rd.xz), b = dot(oc, rd.xz), c = dot(oc, oc) - uBnd.y * uBnd.y;
+  if (a < 1e-9) { if (c > 0.) return false; tn = -1e9; tf = 1e9; }
+  else { float h = b * b - a * c; if (h < 0.) return false; h = sqrt(h); tn = (-b - h) / a; tf = (-b + h) / a; }
+  if (abs(rd.y) < 1e-6) { if (ro.y < uBnd.z || ro.y > uBnd.w) return false; }
+  else { float t1 = (uBnd.z - ro.y) / rd.y, t2 = (uBnd.w - ro.y) / rd.y; tn = max(tn, min(t1, t2)); tf = min(tf, max(t1, t2)); }
+  return tf > max(tn, 0.);
+}
+
+float shadow(vec3 ro, vec3 rd, float k) {
+  float tn, tf;
+  if (!bound(ro, rd, tn, tf)) return 1.;
+  // always marched from the surface outward, so the softness of a shadow does not depend on where the splash's bounds happen to be
+  float res = 1., t = .1, ph = 1e9;
+  vec3 c;
+  gRings = false;
+  for (int i = uZero; i < uShSteps; i++) {
+    vec3 q = ro + rd * t;
+    float h = map(q, c);
+    if (h < .002) { res = 0.; break; }
+    float y = h * h / (2. * ph);
+    float dd = sqrt(max(h * h - y * y, 0.));
+    // a small thing far from the surface blocks very little of a softbox, so its shadow fades out with distance
+    res = min(res, k * dd / max(t - y, 1e-3) + t * t * 8e-5);
+    ph = h;
+    t += clamp(h * .9, .05, max(uShG.x + uShG.y * t, 1. + .6 * t));
+    if (res < .005 || t > min(tf, 112.)) break;
+  }
+  gRings = true;
+  res = clamp(res, 0., 1.);
+  return res * res * (3. - 2. * res);
+}
+
+vec3 localOpaque(vec3 p, vec3 n, vec3 rd, vec3 alb, bool hq, float sss) {
+  vec3 ne = toEnv(n);
+  float ao = 1., thin = 0.;
+  vec3 c;
+  if (hq) {
+    vec3 dv = vec3(0.);
+    for (int i = uZero; i < 3; i++) {
+      float off = i == 0 ? .7 : i == 1 ? 2.2 : -1.1;
+      float dd = map(p + n * off, c);
+      if (i == 0) dv.x = dd; else if (i == 1) dv.y = dd; else dv.z = dd;
+    }
+    ao = clamp(1. - (.7 - dv.x) * .45 - (2.2 - dv.y) * .2, 0., 1.);
+    ao = mix(1., ao, .85);
+    thin = smoothstep(-1., .15, dv.z);
+  }
+  vec3 dif = vec3(0.);
+  for (int i = uZero; i < uNL; i++) {
+    float nd = dot(ne, uLDir[i]);
+    float nl = (nd + .5) / 1.5;
+    if (nl <= 0.) continue;
+    float sh = 1.;
+    if (hq && uShSteps > 0 && nd > 0.) sh = mix(1., shadow(p + n * .08, fromEnv(uLDir[i]), uLShK[i]), uShadow * smoothstep(0., .25, nd));
+    dif += uLDif[i] * nl * sh;
+  }
+  vec3 lit = alb * (dif * ao + ambient(ne) * (.35 + .65 * ao) + alb * .1);
+  vec3 back = envLight(toEnv(rd), .2) + diffuseLight(-ne, .3) * .6;
+  lit += alb * (.3 + .7 * alb) * back * thin * sss * .55;
+  if (uUW.w > .5) {
+    // light from below: the pool glows, brightest where a crater thins it; it climbs a jet or a crown wall and fades with
+    // height; and the glowing pool lights the undersides of whatever hangs above it
+    float hh = max(p.y, 0.), R = uUW.z + .5 * uBasinM.z;
+    vec3 ug = underGlow(p.xz, max(uBasinM.z + min(p.y, 0.), 1.));
+    float pipe = exp(-hh / (4. + 22. * sss)) * (1.8 + .5 * thin) * (1. + .25 * (1. - n.y));
+    float up = max(0., (.3 - n.y) / 1.3) * R * R / (R * R + hh * hh);
+    lit += mix(vec3(1.), alb, .5) * ug * (pipe + 1.6 * up);
+  }
+  return lit;
+}
+
+vec3 render(vec3 ro, vec3 rd, out float depth) {
+  vec3 acc = vec3(0.), w = vec3(1.), tint = vec3(1.);
+  float spray = 0., near = 1e9, ha = 0., mIdx = 0.;
+  vec4 Min = uMats[0];
+  vec3 nearC = vec3(0.), hc = vec3(0.);
+  depth = 600.;
+  int mode = 0;
+  for (int b = uZero; b < 2; b++) {
+    vec3 col = uPool;
+    if (mode == 2) {
+      float t = .08;
+      bool sunk = false, inner = false;
+      for (int i = uZero; i < 28; i++) {
+        vec3 q = ro + rd * t;
+        float d = -map(q, col);
+        float mx = uMats[int(gMat + .5)].x;
+        if (d > .004 && (mx < .5 || mx > 1.5)) { inner = true; break; }
+        if (q.y < -.5) { sunk = true; break; }
+        if (d < .004) break;
+        t += max(d, .03 + .01 * float(i));
+      }
+      vec3 pe = ro + rd * t;
+      vec3 tr = exp(-min(t, 12.) * Min.w * (1.02 - tint));
+      if (inner) { vec3 he = toEnv(-rd); acc += w * tr * col * (diffuseLight(he, .5) + ambient(he)); break; }
+      if (sunk || t > 38.) { acc += w * tr * floorCol(vec3(pe.x, min(pe.y, 0.), pe.z), normalize(rd + vec3(0., -.4, 0.)), uPool); break; }
+      vec3 ne = -calcN(pe);
+      vec3 r2 = refract(rd, ne, 1.33);
+      if (dot(r2, r2) < .5) r2 = reflect(rd, ne);
+      acc += w * tr * bgScene(pe - ne * .05, r2);
+      break;
+    }
+    int ty; vec3 an;
+    float tA = analytic(ro, rd, ty, an);
+    float tn, tf, t = -1.;
+    float tP = ty == 1 ? poolTrace(ro, rd, tA + 40.) : -1.;
+    if (ty == 1 && tP < 0.) tP = tA;
+    if (bound(ro, rd, tn, tf)) {
+      float tt = max(tn, 0.);
+      tf = min(tf, tP > 0. ? tP : tA + .5);
+      for (int i = uZero; i < uSteps; i++) {
+        if (tt > tf) break;
+        float d = map(ro + rd * tt, col);
+        if (mode == 0 && gS < near) { near = gS; nearC = gC; }
+        if (d < .008 + tt * 2e-5) { t = tt; break; }
+        tt += max(d, gS - 1.3) * .78;
+      }
+      if (t < 0. && tt <= tf && gS < .25) t = tt;
+    }
+    vec3 p, n;
+    bool liquid = false, isPool = false;
+    if (t > 0.) {
+      p = ro + rd * t; n = calcN(p); col = gHitC; liquid = true; mIdx = gHitM;
+      isPool = (p.y - poolH(p.xz)) < .12 && mIdx < .5;
+    } else if (tP > 0.) {
+      t = tP;
+      p = ro + rd * t;
+      float e = .04;
+      n = normalize(vec3(poolH(p.xz - vec2(e, 0.)) - poolH(p.xz + vec2(e, 0.)), 2. * e, poolH(p.xz - vec2(0., e)) - poolH(p.xz + vec2(0., e))));
+      col = poolCol(p.xz); liquid = true; isPool = true; mIdx = 0.;
+    }
+    if (mode == 0 && uSoft > 0. && near < 1e8 && !(liquid && !isPool)) {
+      // soft edges: a feathered fringe of the liquid's own colour just outside its outline
+      ha = .85 * exp(-max(near, 0.) / uSoft);
+      vec3 he = toEnv(-rd);
+      hc = nearC * (diffuseLight(he, .6) * .75 + ambient(he));
+    }
+    if (mode == 0) depth = liquid ? t : min(tA, 600.);
+    if (!liquid) { acc += w * shadeAnalytic(ro, rd, tA, ty, an); break; }
+
+    float ndv = max(dot(n, -rd), 0.);
+    float fr = pow(1. - ndv, 5.);
+    float fo = isPool ? foam(p.xz) : 0.;
+    if (fo > 0.) {
+      col = mix(col, vec3(.93, .95, .95), fo);
+      fr *= 1. - .7 * fo;
+      if (mode == 0 && uWav.w > 0.) {
+        // spray: a pale mist hanging over the foaming crests the ray has just skimmed
+        float mst = 0.;
+        for (int k = 1 + uZero; k < 5; k++) {
+          vec3 sp = p - rd * (float(k) * 2.2);
+          mst += foam(sp.xz) * exp(-max(sp.y - poolH(sp.xz), 0.) / 1.6) * (.45 + 1.1 * vnoise(sp.xz * 2.4 + sp.y * 3. + uWav.y * 3.));
+        }
+        spray = clamp(mst * .2 * uWav.w, 0., .8);
+      }
+    }
+    vec3 R = reflect(rd, n);
+    vec4 M = uMats[int(mIdx + .5)];
+    if (M.x < .5) {
+      float F = .035 + .965 * fr;
+      acc += w * (1. - F) * localOpaque(p, n, rd, col, mode == 0, M.z);
+      if (mode == 1) { acc += w * F * envLight(toEnv(R), M.y); break; }
+      w *= F; ro = p + n * .04; rd = R; mode = 1;
+    } else if (M.x < 1.5) {
+      float F = .025 + .975 * fr;
+      vec3 rr = refract(rd, n, .752);
+      if (mode == 1) {
+        acc += w * ((1. - F) * mix(vec3(1.), col, .5) * envLight(toEnv(rr), .1) + F * envLight(toEnv(R), M.y));
+        break;
+      }
+      if (isPool) {
+        float sc = max(.55 * (1. - M.z), .92 * fo);
+        vec3 ne = toEnv(n);
+        vec3 ug = uUW.w > .5 ? underGlow(p.xz, max(uBasinM.z + min(p.y, 0.), 1.)) * 1.4 : vec3(0.);
+        acc += w * (1. - F) * mix(floorCol(p, rr, col), col * (diffuseLight(ne, .5) + ambient(ne) + ug), sc);
+        w *= F; ro = p + n * .04; rd = R; mode = 1;
+      } else {
+        float sc = .55 * (1. - M.z);
+        vec3 ne = toEnv(n);
+        // a clear jet carries the lamp's light up inside it, as a fountain does
+        vec3 ug = uUW.w > .5 ? mix(vec3(1.), col, .5) * underGlow(p.xz, uBasinM.z) * exp(-max(p.y, 0.) / 18.) * (.5 + 1.5 * sc) : vec3(0.);
+        acc += w * (F * envLight(toEnv(R), M.y) + (1. - F) * (sc * col * (diffuseLight(ne, .5) + ambient(ne)) + ug));
+        w *= (1. - F) * (1. - sc); tint = col; Min = M; ro = p - n * .04; rd = rr; mode = 2;
+      }
+    } else {
+      vec3 Fm = col + (1. - col) * fr;
+      if (fo > 0.) { vec3 ne = toEnv(n); acc += w * fo * vec3(.93) * (diffuseLight(ne, .5) + ambient(ne)); w *= 1. - fo; }
+      if (mode == 1) { acc += w * Fm * envLight(toEnv(R), M.y); break; }
+      w *= Fm; ro = p + n * .04; rd = R; mode = 1;
+    }
+  }
+  if (ha > 0.) acc = mix(acc, hc, ha);
+  if (spray > 0.) acc = mix(acc, vec3(.9) * (diffuseLight(vec3(0., 1., 0.), .6) + ambient(vec3(0., 1., 0.))), spray);
+  return acc;
+}
+
+float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+
+void main() {
+  vec3 tot = vec3(0.);
+  float coc = 0.;
+  int n = max(uAA, 1);
+  for (int s = uZero; s < n; s++) {
+    vec2 j = n > 1 ? fract(vec2(float(s) * .7548776662, float(s) * .5698402909) + .25) - .5 : uJit;
+    vec2 uv = (2. * (gl_FragCoord.xy + j) - uRes) / uRes.y;
+    vec3 rd = normalize(uCM * vec3(uv * uTan, 1.));
+    float depth;
+    vec3 c = render(uCam, rd, depth);
+    if (uHaze > 0.) c = mix(c, mix(uBg, uBgGlow, .5 * uGlow) * .8 + .22, uHaze * (1. - exp(-depth / 350.)));
+    float dz = depth * dot(rd, uCM[2]);
+    coc += clamp(uAper * abs(dz - uFocus) / max(dz, 1.), 0., 1.);
+    c = c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14) * 1.075;
+    tot += pow(clamp(c, 0., 1.), vec3(1. / 2.2));
+  }
+  tot /= float(n); coc /= float(n);
+  tot += (hash12(gl_FragCoord.xy) - .5) / 255.;
+  o = vec4(tot, coc);
+}
+</script>
 <script>
 'use strict';
-const VERSION='1.26';
+const VERSION='1.27';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -1156,13 +1925,17 @@ function adopt(s){s=s&&typeof s==='object'?s:{};const p=fit(DEF,s);
     d.ang=clamp(d.ang,0,90);d.aimH=Math.max(d.aimH,0);d.pulse=clamp(d.pulse,0,60);d.stemW=clamp(d.stemW,.4,3);d.stemFoot=clamp(d.stemFoot,0,2.5);d.fingers=clamp(Math.round(d.fingers),0,30);d.fingerLen=clamp(d.fingerLen,0,3);d.film=clamp(d.film,0,1);
     if(d.liq)d.liq.stretch=clamp(d.liq.stretch,0,1)});p.stretch=clamp(p.stretch,0,1);p.stray=clamp(p.stray,0,1);
   p.drops[0].on=true;return p}
-// Starting safely. Each start is counted until the picture has come up properly. After one bad start the simpler renderer
-// is used; after two, the saved settings are set aside as well, so a setting that upsets the graphics cannot lock the app
+// Starting safely. Three renderers travel with the app: the full one (0), a simpler build of it (1), and the one from
+// v1.23 word for word (2), which is known to start on phones the newer ones upset. Each start is counted until the picture
+// has come up properly; every bad start steps down one renderer, and after three the saved settings are set aside as well.
+// The renderer that worked is remembered. Tools offers the full one again.
 let BOOT={n:0};try{BOOT=Object.assign({n:0},JSON.parse(localStorage.getItem('dropletStudio.boot')||'{}'))}catch(e){}
-const BAD=BOOT.v===VERSION?BOOT.n|0:0;let LITE=BAD>=1||BOOT.lite===VERSION,ASIDE=false,bootOK=false,drawn=0;
-function setAside(){try{const v=localStorage.getItem('dropletStudio.v1');if(v){localStorage.setItem('dropletStudio.aside',v);localStorage.removeItem('dropletStudio.v1');return true}}catch(e){}return false}
-try{if(BAD>=2)ASIDE=setAside();localStorage.setItem('dropletStudio.boot',JSON.stringify({n:BAD+1,v:VERSION,lite:BOOT.lite}))}catch(e){}
-function healthy(){if(bootOK)return;bootOK=true;try{localStorage.setItem('dropletStudio.boot',JSON.stringify({n:0,v:VERSION,lite:LITE?VERSION:undefined}))}catch(e){}}
+const BAD=BOOT.n|0;let TIER=clamp(Math.max(BOOT.tier|0,BOOT.lite?1:0,BAD),0,2),ASIDE=false,bootOK=false,drawn=0;
+const TIERS=['full','simpler','basic'];
+function setAside(){try{const v=localStorage.getItem('dropletStudio.v1');if(v){if(!localStorage.getItem('dropletStudio.aside'))localStorage.setItem('dropletStudio.aside',v);localStorage.removeItem('dropletStudio.v1');return true}}catch(e){}return false}
+function bootSave(n){try{localStorage.setItem('dropletStudio.boot',JSON.stringify({n,v:VERSION,tier:TIER}))}catch(e){}}
+try{if(BAD>=3)ASIDE=setAside()}catch(e){}bootSave(BAD+1);
+function healthy(){if(bootOK)return;bootOK=true;bootSave(0)}
 try{const s=JSON.parse(localStorage.getItem('dropletStudio.v1')||'null');if(s&&Array.isArray(s.drops)&&Array.isArray(s.lights))P=adopt(s)}catch(e){P=JSON.parse(JSON.stringify(DEF))}
 let saveT=0;
 function saveNow(){clearTimeout(saveT);if(seq)return;try{P.time=time;localStorage.setItem('dropletStudio.v1',JSON.stringify(P))}catch(e){}record()}
@@ -1256,7 +2029,7 @@ function buildScene(P){
       // the column is slowed by gravity and by surface tension pulling it back; the second part does not grow with gravity and fades at large scale
       ge:(G+.6*9.81e-3*Math.min(1/(k*k),6))*cal.h/(cal.t*cal.t),kinks:[],marks:[],boost:1,ci:d.i,seed:17.3+d.i*41.7+sd,
       rMid:D*(.3+.35*(1-dv))*(1+.6*sh)*(1+.5*d.sL)*(1+1.4*el)*clamp(U_.stemW==null?1:U_.stemW,.4,3),N:Math.round(clamp((6+16*Math.sqrt(Math.min(we,3000)/600)*dv*dv)*(1+.4*Math.max(d.spray-1,0))*(1-.4*el),6,26))};
-    s.rTip=s.rMid*(1.25-.2*el);s.sb=.3*clamp(U_.stemBend||0,-1,1);s.bulge=clamp(U_.stemBulge||0,0,1);s.foot=clamp(U_.stemFoot==null?1:U_.stemFoot,0,2.5);s.amt=d.spray;s.spE=spE(s.sp,d.spray);s.fs=fs;
+    s.rTip=s.rMid*(1.25-.2*el);s.sb=TIER>1?0:.3*clamp(U_.stemBend||0,-1,1);s.bulge=clamp(U_.stemBulge||0,0,1);s.foot=clamp(U_.stemFoot==null?1:U_.stemFoot,0,2.5);s.amt=d.spray;s.spE=spE(s.sp,d.spray);s.fs=fs;
     const hh=k=>2*hash(s.seed+k*3.37)-1;s.RS=RS;s.lean=RS.l*.05*hh(1);s.bend=RS.l*.04*hh(2)/Math.max(s.Hj,5);
     s.W=[.1*RS.r*hh(3),.1*RS.r*hh(4),.07*RS.r*hh(5),.07*RS.r*hh(6)];
     // the crown is thrown taller and wider on the far side of a slanting impact
@@ -1336,7 +2109,7 @@ function buildScene(P){
     // a thin liquid hit very hard is riddled with holes and shatters before its rim can pull back
     const el=clamp(.2*(P.stretch||0)+.8*(d.el||0),0,1),U_=d.src||{},perf=smooth(1500,4000,we*dv*dv)*(1-el);
     const L={tc,sys:cur,D:d.D,ci:d.i,we,dv,sg:sg2,el,sp:smooth(1500,5200,we*Math.pow(oh,-.4))*(1-.7*el),tab,tdt:tab.dt*tau,perf,rem,
-      flare:clamp(U_.flare||0,0,1),tw:1.7*clamp(U_.twist||0,-1,1),film:clamp(U_.film||0,0,1),fl:clamp(U_.fingerLen==null?1:U_.fingerLen,0,3),
+      flare:clamp(U_.flare||0,0,1),tw:TIER>1?0:1.7*clamp(U_.twist||0,-1,1),film:clamp(U_.film||0,0,1),fl:clamp(U_.fingerLen==null?1:U_.fingerLen,0,3),
       Rmax:d.D*tab.Rm*(1+.1*Math.log10(Math.max(we/2500,1)))*Math.pow(dv,.8)*Math.cbrt(1-rem)*CAL.cw*(1-.12*el),
       te:tab.tm*tau,tt:(tab.tm+(tab.tt-tab.tm)*(1-.25*perf)*(1+1.2*el))*tau,amt:d.spray,fs,
       cup:clamp(clamp(-.3+1.6*vt/cur.Vj,-.9,1.1)*n[1]+1.5*clamp(U_.cup||0,-1,1),-1.8,2.3),asym,th:dd>1e-6?Math.atan2(bl[2],bl[0]):0,
@@ -1439,7 +2212,7 @@ function satellite(tip,td,vf,t,gy){if(gy==null)gy=G;
 const F={sysA:new Float32Array(NS*4),sysB:new Float32Array(NS*4),rip:new Float32Array(NS*12),sysP:new Float32Array(NS*2),lamP:new Float32Array(NL*4),lamCol2:new Float32Array(NL*3),lamH:new Float32Array(NL*4),crA:new Float32Array(NS*4),crB:new Float32Array(NS*4),
   jetA:new Float32Array(NS*4),jetB:new Float32Array(NS*4),jetC:new Float32Array(NS*4),bead:new Float32Array(NS*4),crW:new Float32Array(NS*4),lamW:new Float32Array(NL*4),sysCol:new Float32Array(NS*3),lamA:new Float32Array(NL*4),lamB:new Float32Array(NL*4),
   lamC:new Float32Array(NL*4),lamE:new Float32Array(NL*4),lamD:new Float32Array(NL*4),lamCol:new Float32Array(NL*3),ringBB:new Float32Array(NR*4),ringP:new Float32Array(NR*4),
-  drop:new Float32Array(ND*4),dropCol:new Float32Array(ND*3),bnd:new Float32Array(4),hr:new Float32Array(2),wav:new Float32Array(4),sysH:new Float32Array(NS),sysZ:new Float32Array(NS),lamZ:new Float32Array(NL),dropZM:new Float32Array(ND*2),lamT:new Float32Array(NL*4),lamM:new Float32Array(NL),lamDir:new Float32Array(NL*2),lamR:new Float32Array(NL*9),jetO:new Float32Array(NS*4),dropN:new Float32Array(ND*3),crF:new Float32Array(NS*4),data:new Float32Array(TEXW*NR*6*4),info:{}};
+  drop:new Float32Array(ND*4),dropCol:new Float32Array(ND*3),bnd:new Float32Array(4),hr:new Float32Array(2),wav:new Float32Array(4),sysH:new Float32Array(NS),sysZ:new Float32Array(NS),lamZ:new Float32Array(NL),dropZM:new Float32Array(ND*2),dropZ:new Float32Array(ND),dropM:new Float32Array(ND),lamT:new Float32Array(NL*4),lamM:new Float32Array(NL),lamDir:new Float32Array(NL*2),lamR:new Float32Array(NL*9),jetO:new Float32Array(NS*4),dropN:new Float32Array(ND*3),crF:new Float32Array(NS*4),data:new Float32Array(TEXW*NR*6*4),info:{}};
 function dropCol(i){return lin(P.colors['d'+(i+1)])}
 function evalFrame(S,t){
   for(const k in F)if(F[k].fill)F[k].fill(0);
@@ -1605,7 +2378,7 @@ function evalFrame(S,t){
       if(Math.hypot(x,z)>230||y<-.5*d.D-8)return;
       y+=d.D/2*sy}
     if(a<=.02||b<=.02)return;
-    y+=lvl(d.xL,d.zL);F.drop.set([x,y,a,b],k*4);F.dropZM[k*2]=z;F.dropZM[k*2+1]=d.i+1;F.dropN.set(n,k*3);F.dropCol.set(dropCol(d.i),k*3);const q=Math.max(a,b)+1;ext(x,q,y-q,y+q,z)});
+    y+=lvl(d.xL,d.zL);F.drop.set([x,y,a,b],k*4);F.dropZM[k*2]=z;F.dropZM[k*2+1]=d.i+1;F.dropZ[k]=z;F.dropM[k]=d.i+1;F.dropN.set(n,k*3);F.dropCol.set(dropCol(d.i),k*3);const q=Math.max(a,b)+1;ext(x,q,y-q,y+q,z)});
 
   F.hr[0]=hU;F.hr[1]=-hD;
   if(bx1<bx0)F.bnd.set([0,0,0,0]);else{const sp=(P.soft||0)*3.2;F.bnd.set([(bx0+bx1)/2,(bx1-bx0)/2+.5+sp,by0-WA*1.3-sp,by1+WA*1.3+sp])}
@@ -1650,13 +2423,14 @@ let glGen=0;
 // the picture could not start. If the graphics went away while it was starting, wait for them to come back (the restore
 // handler starts again); otherwise say so, and offer the two ways out
 function glFail(e){
-  if(gl.isContextLost()){glLost=true;clearTimeout(glLostT);glLostT=setTimeout(()=>{if(glLost)showFail('The graphics on this device stopped while the picture was starting.','lost')},6000);return}
+  // if they do not come back by themselves, start afresh: the count of bad starts then picks the next renderer down
+  if(gl.isContextLost()){glLost=true;clearTimeout(glLostT);glLostT=setTimeout(()=>{if(!glLost)return;if(BAD<3)location.reload();else showFail('The graphics on this device stopped while the picture was starting.','lost')},4000);return}
   showFail('The picture could not start on this device.',e.message)}
 function showFail(msg,why){const f=$('#fail'),box=el('div','failbox');f.textContent='';
-  box.append(el('p',null,msg),el('p','dim',BAD>=1?'This is start '+(BAD+1)+' in a row that has not worked.':'Trying again uses a simpler renderer, which usually gets it going.'));
+  box.append(el('p',null,msg),el('p','dim',TIER<2?'Trying again uses a simpler renderer, which usually gets it going.':'This was the most basic renderer. Restarting the iPhone itself is worth trying before anything else.'));
   const a=el('button','act pri','Try again'),b=el('button','act','Start with default settings');
   a.onclick=()=>location.reload();b.onclick=()=>{setAside();location.reload()};
-  box.append(a,b,el('p','dim','Your photos are kept either way. Default settings puts your current ones aside; Tools can bring them back.'),el('p','dim','v'+VERSION+(LITE?' simple':'')+' · '+String(why||'').slice(0,160)));
+  box.append(a,b,el('p','dim','Your photos are kept either way. Default settings puts your current ones aside; Tools can bring them back.'),el('p','dim','v'+VERSION+' '+TIERS[TIER]+' · start '+(BAD+1)+' · '+String(why||'').slice(0,160)));
   f.appendChild(box);f.style.display='flex'}
 function build(fs){const p=gl.createProgram(),v=gl.createShader(gl.VERTEX_SHADER),f=gl.createShader(gl.FRAGMENT_SHADER);
   gl.shaderSource(v,VS);gl.compileShader(v);gl.shaderSource(f,fs);gl.compileShader(f);gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);return{p,f}}
@@ -1675,7 +2449,7 @@ function target(t,w,h){
   t.fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,t.fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t.tex,0);t.w=w;t.h=h;return t}
 function initGL(then){
-  const src=$('#fs').textContent.trim(),a=build(LITE?src.replace('\n','\n#define LITE\n'):src),b=build(POST),px=gl.getExtension('KHR_parallel_shader_compile'),gen=++glGen;
+  const src=$(TIER>1?'#fs0':'#fs').textContent.trim(),a=build(TIER===1?src.replace('\n','\n#define LITE\n'):src),b=build(POST),px=gl.getExtension('KHR_parallel_shader_compile'),gen=++glGen;
   dataTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,dataTex);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,TEXW,NR*6,0,gl.RGBA,gl.FLOAT,null);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
@@ -1743,7 +2517,7 @@ function drawScene(tg,w,h,aa,steps,sh,sc,shg,mb){
   gl.uniform4fv(U.uSysA,F.sysA);gl.uniform4fv(U.uSysB,F.sysB);gl.uniform4fv(U.uRip,F.rip);gl.uniform4fv(U.uCrA,F.crA);gl.uniform4fv(U.uCrB,F.crB);
   gl.uniform4fv(U.uJetA,F.jetA);gl.uniform4fv(U.uJetB,F.jetB);gl.uniform4fv(U.uJetC,F.jetC);gl.uniform4fv(U.uBead,F.bead);gl.uniform1f(U.uDep,(P.depth||20)*.95);gl.uniform4fv(U.uCrW,F.crW);gl.uniform4fv(U.uLamW,F.lamW);gl.uniform3fv(U.uSysCol,F.sysCol);
   gl.uniform4fv(U.uLamA,F.lamA);gl.uniform4fv(U.uLamB,F.lamB);gl.uniform4fv(U.uLamC,F.lamC);gl.uniform4fv(U.uLamD,F.lamD);gl.uniform4fv(U.uLamE,F.lamE);gl.uniform3fv(U.uLamCol,F.lamCol);
-  gl.uniform4fv(U.uRingBB,F.ringBB);gl.uniform4fv(U.uRingP,F.ringP);gl.uniform4fv(U.uDrop,F.drop);gl.uniform3fv(U.uDropCol,F.dropCol);gl.uniform4fv(U.uBnd,F.bnd);gl.uniform2fv(U.uHr,F.hr);gl.uniform4fv(U.uWav,F.wav);gl.uniform2fv(U.uSysP,F.sysP);gl.uniform4fv(U.uLamP,F.lamP);gl.uniform2fv(U.uDropZM,F.dropZM);gl.uniform4fv(U.uLamT,F.lamT);
+  gl.uniform4fv(U.uRingBB,F.ringBB);gl.uniform4fv(U.uRingP,F.ringP);gl.uniform4fv(U.uDrop,F.drop);gl.uniform3fv(U.uDropCol,F.dropCol);gl.uniform4fv(U.uBnd,F.bnd);gl.uniform2fv(U.uHr,F.hr);gl.uniform4fv(U.uWav,F.wav);gl.uniform2fv(U.uSysP,F.sysP);gl.uniform4fv(U.uLamP,F.lamP);gl.uniform2fv(U.uDropZM,F.dropZM);if(U.uDropZ){gl.uniform1fv(U.uDropZ,F.dropZ);gl.uniform1fv(U.uDropM,F.dropM)}gl.uniform4fv(U.uLamT,F.lamT);
   {const on=P.drops.map((d,i)=>i).filter(i=>!i||P.drops[i].on),pc=lin(P.colors.pool),c=[];for(let k=0;k<3;k++){const q=dropCol(on[k%on.length]);c.push(q[0]+(pc[0]-q[0])*.15,q[1]+(pc[1]-q[1])*.15,q[2]+(pc[2]-q[2])*.15)}
     gl.uniform4f(U.uStray,Math.round(48*(P.stray||0)),STRAYT,G,P.strayS||1);gl.uniform3fv(U.uStrayC,c)}gl.uniform3fv(U.uLamCol2,F.lamCol2);gl.uniform4fv(U.uLamH,F.lamH);gl.uniform1i(U.uPSteps,steps>100?140:72);
   gl.uniform3fv(U.uPool,lin(P.colors.pool));gl.uniform3fv(U.uBg,lin(P.colors.bg));gl.uniform3fv(U.uBgGlow,lin(P.colors.glow));
@@ -2561,10 +3335,10 @@ function openMore(){const l=$('#moreList'),close=()=>$('#more').classList.remove
   {let as=null;try{as=localStorage.getItem('dropletStudio.aside')}catch(e){}
     if(as)item('Bring back set-aside settings','The settings that were put aside when the picture failed to start. If they stop it starting again, they are put aside again.',()=>{
       try{const p=JSON.parse(as);localStorage.removeItem('dropletStudio.aside');close();loadSetup(p);buildPanel()}catch(e){}});
-    if(LITE)item('Try the full renderer','The simpler renderer is in use, which leaves out see-through film, stray droplets and the round holes. This restarts with the full one; if it fails, the simpler one comes back.',()=>{
-      saveNow();try{localStorage.setItem('dropletStudio.boot',JSON.stringify({n:0,v:VERSION}))}catch(e){}location.reload()})}
+    if(TIER)item('Try the full renderer','The '+TIERS[TIER]+' renderer is in use, which leaves out '+(TIER>1?'cap twist, stem bend, ':'')+'see-through film, stray droplets and the round holes. This restarts with the full one; if it will not start, the app steps back down by itself.',()=>{
+      saveNow();TIER=0;bootSave(0);location.reload()})}
   item('Reset every setting','Back to the starting setup.',()=>{if(!confirm('Reset every setting to the starting setup?'))return;close();setPlaying(false);P=JSON.parse(JSON.stringify(DEF));applySetup(1)}).style.color='var(--dim)';
-  l.appendChild(el('div','foot','Droplet Studio v'+VERSION+(LITE?' · simpler renderer':'')+(glResets?' · picture restarted '+glResets+(glResets>1?' times':' time')+' this session':'')));
+  l.appendChild(el('div','foot','Droplet Studio v'+VERSION+(TIER?' · '+TIERS[TIER]+' renderer':'')+(glResets?' · picture restarted '+glResets+(glResets>1?' times':' time')+' this session':'')));
   l.appendChild(el('div','foot',canvas.width+' × '+canvas.height+' · sharpened '+diag.n+' times, last took '+diag.fine+' ms · playback detail '+Math.round(scale*100)+'% · flashes '+P.strobe+' · flash blur '+(P.flash||0)+' · code '+diag.err));
   $('#more').classList.add('on')}
 $('#moreBtn').onclick=openMore;
@@ -2579,10 +3353,12 @@ else{
   let ready=false;Object.defineProperty(window.DS,'ready',{get:()=>ready});
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(seq&&seq.abort)seq.abort();job=null;lock();setPlaying(false);
     glLost=true;busy('The picture is restarting');clearTimeout(glLostT);
+    if(!ready){glFail(new Error('lost'));return}
     glLostT=setTimeout(()=>{if(glLost){const b=$('#busy');b.textContent='The picture stopped. Tap here to restart';b.classList.add('on','tap')}},3000)});
   // going to the background: keep the latest settings, and give up a burst or clip, which cannot run unseen
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(seq)seq.stop=true;saveNow();if(drawn>2&&!glLost&&!gl.isContextLost())healthy()}else if(gl.isContextLost()&&!glLost)canvas.dispatchEvent(new Event('webglcontextlost'));else request()});
   canvas.addEventListener('webglcontextrestored',()=>{clearTimeout(glLostT);lo={};hq={};capA={};capB={};last=null;glResets++;
+    if(!ready&&TIER<2){TIER++;bootSave(BAD+1)}
     initGL(()=>{glLost=false;$('#busy').classList.remove('tap');busy('');if(!ready){startUp();return}scale=.3;ceil=.6;layout();request()})});
   const startUp=()=>{
     busy('');
@@ -2595,7 +3371,7 @@ else{
     if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
     if(!window.__noLoop)requestAnimationFrame(loop);
     setTimeout(()=>{if(drawn>2&&!glLost&&!gl.isContextLost())healthy()},9000);
-    if(ASIDE||LITE){const m=ASIDE?'Started with default settings after two failed starts. Tools can bring yours back.':'Using the simpler renderer after a failed start. See the end of Tools.';const t=el('div','toast',m);$('#busy').parentNode.appendChild(t);setTimeout(()=>t.remove(),9000)}
+    if(ASIDE||(TIER&&TIER!==(BOOT.tier|0))){const m=ASIDE?'Started with default settings after several failed starts. Tools can bring yours back.':'Using the '+TIERS[TIER]+' renderer, because the fuller one would not start. See the end of Tools.';const t=el('div','toast',m);$('#busy').parentNode.appendChild(t);setTimeout(()=>t.remove(),9000)}
   };
   setTimeout(()=>initGL(startUp),40);
 }

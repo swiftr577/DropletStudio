@@ -503,14 +503,17 @@ float map(vec3 p, out vec3 col) {
       float ry = j.z * (1. - .22 * clamp(yy / max(j.x, 1.), 0., 1.)) + j.w * exp(-yy / uJetB[s].x);
       float nk = (q.y - (yt - 2.7 * j.y)) / (1.3 * j.y);
       ry *= 1. - uJetB[s].y * exp(-nk * nk);
+      // a neck drawn in under the cap: the column narrows toward its top like the shoulder of a bottle
+      float pn = uJetB[s].w, pz = max(yt + j.y * .5 - q.y, 0.) / (2.2 * j.y + .13 * max(j.x, 0.));
+      if (pn > 0.) ry *= 1. - .8 * pn * exp(-pz * pz);
       float dcol = (rhoj - ry) * .8 * uJetC[s].w;
       vec2 kp = uJetO[s].zw * (kt < 1. ? kt * kt : 1. + .6 * (kt - 1.)), ks = uJetO[s].zw * ((kt < 1. ? 2. * kt : .6) / uCrF[s].z);
       vec3 jax = normalize(vec3(uJetC[s].x + 2. * uJetC[s].y * yt + ks.x + sbw * (PI * cos(PI * ut) * (1. - 1.5 * ut) - 1.5 * sin(PI * ut)), 1., uJetC[s].z + ks.y));
       vec3 qt = q - vec3(uJetO[s].x + uJetC[s].x * yt + uJetC[s].y * yt * yt + kp.x + sbw * zt * sin(PI * ut) * (1. - 1.5 * ut), yt, uJetO[s].y + uJetC[s].z * yt + kp.y);
-      dcol = smax(dcol, dot(qt, jax), .5 * j.y);
-      float dt = length(qt) - j.y * (.5 + .5 * uJetC[s].w);
-      float dj = smin(dcol, dt, .7 * j.y);
-      vec3 jc = mix(uPool, sc, uJetB[s].w * smoothstep(0., .6 * j.x + .5, q.y));
+      dcol = smax(dcol, dot(qt, jax), .5 * j.y * (1. - .7 * pn));
+      float dt = length(qt) - j.y * (.5 + .5 * uJetC[s].w) * (1. - .72 * pn);
+      float dj = smin(dcol, dt, .7 * j.y * (1. - .7 * pn));
+      vec3 jc = mix(uPool, sc, .9 * smoothstep(0., .6 * j.x + .5, q.y));
       opU(d, col, dj, jc, 1.1);
     }
     // the bead a thin jet pinches off its tip
@@ -556,6 +559,9 @@ float map(vec3 p, out vec3 col) {
         float Y = c2 * rr * rr + tl * rr * cd;
         float m = 2. * c2 * rr + tl * cd;
         float w = uLamC[l].y + (uLamC[l].x - uLamC[l].y) * exp(-rho / uLamD[l].y);
+        // a heavier wall: thick low down in the cup, thinner on the way up, and gathering again at the rim
+        float wl = uLamT[l].w, rk = rho / max(R, 1.);
+        if (wl > 0.) w += wl * (.1 + .035 * R * (1. - rk) * (1. - rk) + .012 * R * rk * rk * rk);
 #ifndef LITE
         if (uLamT[l].y > 0.) {
           float af = atan(q.z, q.x);
@@ -605,6 +611,23 @@ float map(vec3 p, out vec3 col) {
           if (!gRings) ds += pw * 1.6;
         }
         dl = smin(ds, dl, .2);
+        // a folded rim: the edge flops over to one side as a crumpled hood, and is only a thick lip on the other
+        float fo = uLamT[l].z;
+        if (fo > 0.) {
+          float mx = .62 * R * fo + .5, dq = length(rq);
+          if (dq > mx + 1.5) dl = min(dl, dq - mx);
+          else {
+            float a = atan(q.z, q.x), sd = uLamE[l].z;
+            float cr = sin(a * 3. + sd) + .7 * sin(a * 7. + sd * 2.3) + .45 * sin(a * 13. - sd * 1.7);
+            float ln = R * fo * (.16 + .3 * smoothstep(-.3, .9, cd) + .06 * cr), up = .5 + .2 * sin(a * 5. + sd * 3.);
+            vec2 k1 = ln * vec2(.42, up), k2 = ln * vec2(1.05, up - .75 + .12 * cr);
+            float h1 = clamp(dot(rq, k1) / max(dot(k1, k1), 1e-4), 0., 1.);
+            vec2 kb = k2 - k1; float h2 = clamp(dot(rq - k1, kb) / max(dot(kb, kb), 1e-4), 0., 1.);
+            float th = (.1 + .02 * R) * min(fo * 3., 1.) * (1. + .42 * sin(a * 9. + sd + 5. * h2) + .34 * sin(a * 17. + 7. * h1 + 4. * h2));
+            float df = smin(length(rq - k1 * h1) - th * 1.25, length(rq - k1 - kb * h2) - th * (1. + .5 * h2), .3);
+            dl = smin(dl, df * .6, .3);
+          }
+        }
       }
       // two liquids: the drop's on the upper face, the jet's underneath, drawn out into streaks toward the rim
       vec3 lc = uLamCol[l];
@@ -620,7 +643,7 @@ float map(vec3 p, out vec3 col) {
         lc = mix(uLamCol2[l], uLamCol[l], fd);
         if (fd < .5) gM2 = 0.;
       }
-      gF2 = uLamT[l].y;
+      gF2 = uMats[int(uLamP[l].w + .5)].x > .5 ? -uLamT[l].w : uLamT[l].y;
       opU(d, col, dl * lk, lc, .8);
       gF2 = 0.;
     }
@@ -1058,6 +1081,8 @@ vec3 render(vec3 ro, vec3 rd, out float depth) {
             acc += w * (1. - F) * mix(floorCol(p, rr, col), dl + col * ug * 1.4, sc);
             w *= F; ro = p + n * .04; rd = R; mode = 1;
           } else {
+            // thick glassy walls go dark where they turn edge-on, as they do in front of a lit background
+            if (flm < 0.) w *= 1. + .94 * flm * smoothstep(.08, .72, 1. - ndv);
             aW = w * F; w *= 1. - F; mode = 2; rd = rr;
             // a stray bead of clear liquid is a little lens: the refraction pass bends the ray once going in and once coming out
             if (tS > 0.) { w *= mix(vec3(1.), col, .35); ro = p; }
@@ -1881,7 +1906,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.32';
+const VERSION='1.33';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -1893,8 +1918,8 @@ const lin=h=>{const n=parseInt(h.slice(1),16);return[(n>>16)&255,(n>>8)&255,n&25
 /* ---------------------------------------------------------------- defaults */
 const DEF={
   height:400,depth:20,grav:1,scale:1,seed:1,strobe:1,strobeGap:8,burst:{mode:'time',step:2},cal:{h:1,t:1,cw:1,ct:1},quality:'auto',print:{paper:'off',land:false,sign:''},rand:{all:1,spikes:.5,rim:.3,lean:.25,spray:.5,release:0},
-  drops:[{on:true,D:4.5,delay:0,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0},{on:true,D:4.6,delay:98,x:1.5,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0},{on:false,D:4,delay:26,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0},
-    {on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0},{on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0},{on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0}],
+  drops:[{on:true,D:4.5,delay:0,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0,fold:0,wall:0,stemPinch:0},{on:true,D:4.6,delay:98,x:1.5,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0,fold:0,wall:0,stemPinch:0},{on:false,D:4,delay:26,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0,fold:0,wall:0,stemPinch:0},
+    {on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0,fold:0,wall:0,stemPinch:0},{on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0,fold:0,wall:0,stemPinch:0},{on:false,D:4,delay:30,x:0,liq:null,spray:1,z:0,ang:0,dir:0,aimH:0,pres:0,pulse:0,stemW:1,stemBend:0,stemBulge:0,stemFoot:1,cup:0,flare:0,twist:0,fingers:0,fingerLen:1,film:0,fold:0,wall:0,stemPinch:0}],
   mu:12,sigma:45,stretch:0,stray:0,strayS:.6,rho:1000,look:'milk',trans:.5,under:{on:false,power:1,size:45,x:0,z:0,color:'#ffe4b8'},
   colors:{pool:'#4fbfae',d1:'#e6f5dc',d2:'#6fa9ea',d3:'#8a80e6',d4:'#f2a03a',d5:'#ef6fae',d6:'#f4f1ea',bg:'#30221d',glow:'#6a4a3c',basin:'#0d0e10'},
   basin:'black',glow:.45,
@@ -1927,7 +1952,7 @@ function adopt(s){s=s&&typeof s==='object'?s:{};const p=fit(DEF,s);
     d.liq=l&&typeof l==='object'?fit({mu:p.mu,sigma:p.sigma,look:p.look,trans:p.trans,stretch:p.stretch},l):null;
     // older saves gave a drop a viscosity multiplier instead of its own liquid
     if(!d.liq&&typeof q.visc==='number'&&q.visc>0&&q.visc!==1)d.liq={mu:Math.round(p.mu*q.visc*10)/10,sigma:p.sigma,look:p.look,trans:p.trans,stretch:p.stretch};
-    d.ang=clamp(d.ang,0,90);d.aimH=Math.max(d.aimH,0);d.pulse=clamp(d.pulse,0,60);d.stemW=clamp(d.stemW,.4,2);d.stemFoot=clamp(d.stemFoot,0,2.5);d.fingers=clamp(Math.round(d.fingers),0,30);d.fingerLen=clamp(d.fingerLen,0,2);d.film=clamp(d.film,0,1);
+    d.ang=clamp(d.ang,0,90);d.aimH=Math.max(d.aimH,0);d.pulse=clamp(d.pulse,0,60);d.stemW=clamp(d.stemW,.4,2);d.stemFoot=clamp(d.stemFoot,0,2.5);d.fingers=clamp(Math.round(d.fingers),0,30);d.fingerLen=clamp(d.fingerLen,0,2);d.film=clamp(d.film,0,1);d.fold=clamp(d.fold,0,1);d.wall=clamp(d.wall,0,1);d.stemPinch=clamp(d.stemPinch,0,1);
     if(d.liq)d.liq.stretch=clamp(d.liq.stretch,0,1)});p.stretch=clamp(p.stretch,0,1);p.stray=clamp(p.stray,0,1);
   p.drops[0].on=true;return p}
 // Starting safely. Three renderers travel with the app: the full one (0), a simpler build of it (1), and the one from
@@ -2035,7 +2060,7 @@ function buildScene(P){
       // the column is slowed by gravity and by surface tension pulling it back; the second part does not grow with gravity and fades at large scale
       ge:(G+.6*9.81e-3*Math.min(1/(k*k),6))*cal.h/(cal.t*cal.t),kinks:[],marks:[],boost:1,ci:d.i,seed:17.3+d.i*41.7+sd,
       rMid:D*(.3+.35*(1-dv))*(1+.6*sh)*(1+.5*d.sL)*(1+.6*el)*clamp(U_.stemW==null?1:U_.stemW,.4,2),N:Math.round(clamp((6+16*Math.sqrt(Math.min(we,3000)/600)*dv*dv)*(1+.4*Math.max(d.spray-1,0))*(1-.4*el),6,26))};
-    s.rMid=Math.min(s.rMid,.45*s.Rm);s.rTip=s.rMid*(1.25-.2*el);s.sb=TIER>1?0:.3*clamp(U_.stemBend||0,-1,1);s.bulge=clamp(U_.stemBulge||0,0,1);s.foot=clamp(U_.stemFoot==null?1:U_.stemFoot,0,2.5);s.amt=d.spray;s.spE=spE(s.sp,d.spray);s.fs=fs;
+    s.rMid=Math.min(s.rMid,.45*s.Rm);s.rTip=s.rMid*(1.25-.2*el);s.sb=TIER>1?0:.3*clamp(U_.stemBend||0,-1,1);s.bulge=clamp(U_.stemBulge||0,0,1);s.pinch=TIER>1?0:clamp(U_.stemPinch||0,0,1);s.foot=clamp(U_.stemFoot==null?1:U_.stemFoot,0,2.5);s.amt=d.spray;s.spE=spE(s.sp,d.spray);s.fs=fs;
     const hh=k=>2*hash(s.seed+k*3.37)-1;s.RS=RS;s.lean=RS.l*.05*hh(1);s.bend=RS.l*.04*hh(2)/Math.max(s.Hj,5);
     s.W=[.1*RS.r*hh(3),.1*RS.r*hh(4),.07*RS.r*hh(5),.07*RS.r*hh(6)];
     // the crown is thrown taller and wider on the far side of a slanting impact
@@ -2116,7 +2141,7 @@ function buildScene(P){
     // a thin liquid hit very hard is riddled with holes and shatters before its rim can pull back
     const el=clamp(.2*(P.stretch||0)+.8*(d.el||0),0,1),U_=d.src||{},perf=smooth(1500,4000,we*dv*dv)*(1-el);
     const L={tc,Vr,sys:cur,D:d.D,ci:d.i,we,dv,sg:sg2,el,sp:smooth(1500,5200,we*Math.pow(oh,-.4))*(1-.7*el),tab,tdt:tab.dt*tau,perf,rem,
-      flare:clamp(U_.flare||0,0,1),tw:TIER>1?0:1.7*clamp(U_.twist||0,-1,1),film:clamp(U_.film||0,0,1),fl:clamp(U_.fingerLen==null?1:U_.fingerLen,0,2),
+      flare:clamp(U_.flare||0,0,1),tw:TIER>1?0:1.7*clamp(U_.twist||0,-1,1),film:clamp(U_.film||0,0,1),fold:TIER>1?0:clamp(U_.fold||0,0,1),wall:TIER>1?0:clamp(U_.wall||0,0,1),fl:clamp(U_.fingerLen==null?1:U_.fingerLen,0,2),
       Rmax:d.D*(.5+(tab.Rm*(1+.1*Math.log10(Math.max(we/2500,1)))-.5)*Math.pow(dv,.8))*Math.cbrt(1-rem)*CAL.cw*(1-.12*el),
       te:tab.tm*tau,tt:(tab.tm+(tab.tt-tab.tm)*(1-.25*perf)*(1+1.2*el))*tau,amt:d.spray,fs,
       cup:clamp(clamp(-.3+1.6*vt/cur.Vj,-.9,1.1)*n[1]+1.5*clamp(U_.cup||0,-1,1),-1.8,2.3),asym,th:dd>1e-6?Math.atan2(bl[2],bl[0]):0,
@@ -2304,8 +2329,10 @@ function evalFrame(S,t){
       F.jetA.set([z,rT,rM,.26*s.Rm*smooth(0,6,z)*s.foot],si*4);
       {const a=knock(s,t),kx=a?s.kn.vx*a:0,kz=a?s.kn.vz*a:0,sl=a?2/s.kn.zh:0;
         F.jetC.set([s.lean,s.bend,s.lz,1/Math.hypot(1,Math.abs(s.lean+kx*sl)+Math.abs(s.sb)*2.2,s.lz+kz*sl)],si*4);F.jetO.set([s.jx,s.jz,kx,kz],si*4);F.crF[si*4+2]=a?s.kn.zh:1;F.crF[si*4+3]=s.sb}
+      // the asked-for neck draws in as a cap opens above it, or as the jet rises when nothing hits it
+      let pin2=0;if(s.pinch){const L=S.lams.find(L=>L.sys===s&&L.beta<.5);pin2=s.pinch*(L?smooth(0,.4*L.te,t-L.tc)*(1-smooth(L.tt,L.tt+12,t-L.tc)):smooth(.35,.85,rise)*(1-smooth(.2,.8,fall)))}
       // a pinched neck under the tip in thin liquid; a bulge there instead when one is asked for
-      F.jetB.set([1.6+.11*Math.max(z,0),.42*s.dv*s.dv*smooth(.35,.85,rise)*(1-smooth(.2,.8,fall))*(1-s.el)*(1-s.bulge)-1.1*s.bulge*smooth(.15,.6,rise),1,.9],si*4);
+      F.jetB.set([1.6+.11*Math.max(z,0),.42*s.dv*s.dv*smooth(.35,.85,rise)*(1-smooth(.2,.8,fall))*(1-s.el)*(1-s.bulge)-1.1*s.bulge*smooth(.15,.6,rise),1,TIER>1?.9:pin2],si*4);
       ext(s.x,Math.max(rT,rM*(1+1.1*s.bulge)+.26*s.Rm*s.foot)+1.5+Math.abs(s.sb)*Math.max(z,0)*.5+Math.abs(jetOff(s,z,t))+Math.abs(jetOfz(s,z,t))+Math.abs(s.jx),-3,z+1.5,s.z)}
     {const zb=beadZ(s,t);
       if(zb!==null){const b=s.bead,zj=t<s.tOff?jetZ(s,t):-99;let r=b.r*smooth(-(2*b.r+.8),-.3*b.r,zb);
@@ -2341,8 +2368,8 @@ function evalFrame(S,t){
     F.lamC.set([.22*L.D/(1+eta)+.16,thin,tube,fr],li*4);
     F.lamD.set([L.N,.13*L.Rmax+.4,rb,L.Nb],li*4);
     F.lamE.set([g.R*smooth(2,2.9,eta),thin*1.5*smooth(2,2.25,eta),L.seed%5.7,(g.free||0)*.12],li*4);
-    F.lamCol.set(dropCol(L.ci),li*3);F.lamT.set([L.tw,L.film,0,0],li*4);
-    if(film||ringOn){const e=Math.abs(g.c2)*g.R*g.R*1.5+Math.abs(g.tilt)*g.R*1.5+rim+L.rb+1.5+(g.free||0)*.07,rr=g.R*(1+Math.abs(g.as)+ws)+rim+L.rb+1;
+    F.lamCol.set(dropCol(L.ci),li*3);const fo=L.fold*smooth(.05,.3,eta)*(1-smooth(1.8,2.7,eta))*(1-smooth(.5,1.8,pw))*g.fz;F.lamT.set([L.tw,L.film,fo,L.wall*(1-smooth(1.8,2.8,eta))*g.fz],li*4);
+    if(film||ringOn){const e=Math.abs(g.c2)*g.R*g.R*1.5+Math.abs(g.tilt)*g.R*1.5+rim+L.rb+1.5+(g.free||0)*.07+.6*fo*g.R*(1+Math.abs(g.as)+ws),rr=g.R*(1+Math.abs(g.as)+ws)*(1+.62*fo)+rim+L.rb+1;
       if(tilt){const q=Math.hypot(rr,e);ext(ox,q,oy-q,oy+q,oz)}else ext(ox,rr,oy-e,oy+e,oz)}
     if(t-L.tc<18*L.te){
       hmap=tilt?y=>oy+(y-g.yc)*n[1]-.3*sT*g.R:null;gy=G*n[1]*(1-L.beta);
@@ -2910,6 +2937,7 @@ const PANES={
     slider(g,{label:'Thickness',min:.4,max:2,step:.05,get:()=>d.stemW==null?1:d.stemW,set:v=>d.stemW=v,fmt:pct,phys:1});
     slider(g,{label:'Bend',min:-1,max:1,step:.02,get:()=>d.stemBend||0,set:v=>d.stemBend=v,fmt:v=>Math.abs(v)<.01?'Straight':(v>0?'Right ':'Left ')+Math.round(Math.abs(v)*100)+'%',phys:1});
     slider(g,{label:'Bulge below tip',min:0,max:1,step:.01,get:()=>d.stemBulge||0,set:v=>d.stemBulge=v,fmt:pct,phys:1});
+    if(TIER<2)slider(g,{label:'Neck pinch',min:0,max:1,step:.01,get:()=>d.stemPinch||0,set:v=>d.stemPinch=v,fmt:pct,phys:1});
     slider(g,{label:'Base width',min:0,max:2.5,step:.05,get:()=>d.stemFoot==null?1:d.stemFoot,set:v=>d.stemFoot=v,fmt:pct,phys:1});
     hint(g,'Shapes the jet this drop throws up. Extra valve time makes it fatter.')}
     if(k&&fate==='lam'){g=group(p,'Cap','cap');
@@ -2919,7 +2947,9 @@ const PANES={
       slider(g,{label:'Fingers',min:4,max:30,step:1,get:()=>d.fingers>=5?d.fingers:4,set:v=>d.fingers=v<5?0:v,fmt:v=>v<5?'Auto':String(v),phys:1});
       slider(g,{label:'Finger length',min:0,max:2,step:.05,get:()=>d.fingerLen==null?1:d.fingerLen,set:v=>d.fingerLen=v,fmt:pct,phys:1});
       slider(g,{label:'See-through',min:0,max:1,step:.01,get:()=>d.film||0,set:v=>d.film=v,fmt:pct,phys:1});
-      hint(g,'Shapes the cap this drop makes when it hits a jet. See-through lets the backdrop show through milk; the rim stays solid.')}
+      if(TIER<2){slider(g,{label:'Wall thickness',min:0,max:1,step:.01,get:()=>d.wall||0,set:v=>d.wall=v,fmt:v=>v<.005?'Natural':'+'+pct(v),phys:1});
+        slider(g,{label:'Folded rim',min:0,max:1,step:.01,get:()=>d.fold||0,set:v=>d.fold=v,fmt:v=>v<.005?'None':pct(v),phys:1})}
+      hint(g,'Shapes the cap this drop makes when it hits a jet. See-through lets the backdrop show through milk; the rim stays solid. Thick walls give clear caps dark edges. A folded rim flops over on the side the cap leans to.')}
     if(fate!=='pool'&&!(k&&fate==='lam'))hint(p,fate==='feed'?'This drop lands in the open crater and feeds the column, so it has no stem or cap of its own. Shape the column on the drop that made it.':'This drop makes no stem or cap in this shot.');
     else if(fate==='lam')hint(p,'This drop hits a jet, so it makes a cap. Stem settings appear when a drop lands in the pool.');
     g=group(p,'Appearance');
@@ -3120,6 +3150,12 @@ const SETUPS=[
     p=>{liqSet(p,'Stretchy paint');p.height=600;p.stray=.8;Object.assign(p.drops[0],{D:7,pulse:20,stemW:1.1});Object.assign(p.drops[1],{D:5,pulse:6,x:1.2,cup:.9,flare:.45,fingerLen:.45});p.rand=Object.assign({},p.rand,{rim:.8,spikes:.9,lean:.5});
       p.colors=Object.assign({},p.colors,{bg:'#040404',glow:'#0a0a0a',pool:'#0b0b0d',d1:'#d9694a',d2:'#f0895e'});p.basin='black';look(p,'strips');p.shadows=.95;p.strayS=.5;Object.assign(p.cam,{el:2.5,dist:345,ty:31,zoom:1})},
     S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.9:S.systems[0].tPk,.6,null,1],
+  ['Clear goblet','Clear water against a pale backdrop: a tall pinched stem and a small dark-edged cup whose rim is folding over.',
+    p=>{liqSet(p,'Water');p.height=600;Object.assign(p.drops[0],{D:6,pulse:12,stemW:.8,stemBulge:.6,stemFoot:2,stemPinch:.8});
+      Object.assign(p.drops[1],{D:3.8,delay:105,x:.8,cup:1,flare:.4,twist:.3,fingerLen:.4,wall:.8,fold:.7});p.rand=Object.assign({},p.rand,{rim:.8,spikes:.8,lean:.5});
+      p.colors=Object.assign({},p.colors,{bg:'#a9a69f',glow:'#c9c6be',pool:'#3a4a55',d1:'#1d2a33',d2:'#1d2a33'});p.basin='black';look(p,'strips');p.glow=.6;p.bgp={pat:'spot',size:2,soft:.3,angle:0};
+      p.lights.forEach((l,i)=>{l.on=i<2;l.power=.4});p.edit=Object.assign({},p.edit,{con:.3,sat:-.4});p.vig=.1;p.dof=.4;Object.assign(p.cam,{el:3,dist:190,ty:26,zoom:1.1})},
+    S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.4:S.systems[0].tPk,0,null,1],
   ['Side shot','Drop 2 is fired almost level from the left and strikes the top of the jet side on, throwing a disc that stands on edge.',
     p=>{const d=p.drops[1];d.ang=70;d.dir=0;d.x=0;d.D=3.6;p.cam.az=30;p.cam.el=12;p.cam.zoom=1;p.cam.ty=13},S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.6:100,0,p=>aimAt(p,1)],
   ['Clear on milk','A drop of clear water opens into a glassy cap on a milk jet.',

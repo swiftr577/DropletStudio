@@ -1906,7 +1906,7 @@ void main() {
 </script>
 <script>
 'use strict';
-const VERSION='1.34';
+const VERSION='1.35';
 let G=9.81e-3;const NS=4,NL=4,NR=8,ND=6,ML=4,TEXW=32;
 const $=s=>document.querySelector(s);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -2205,7 +2205,8 @@ const lamEta=(L,t)=>{const a=lamAge(L,t);return a<L.te?a/L.te:1+2*(a-L.te)/(L.tt
 const tearT=L=>L.tc+L.tt-(L.tb!==undefined?L.sh:0);
 // a flat or falling cap sags quickly into an umbrella. A deep cup was thrown upward and has nothing pulling its wall over,
 // so it keeps its shape and only sinks as fast as gravity takes it while its rim draws in
-function droop(L,eta,a){const flat=.09*eta*eta+.5*smooth(1.2,3,eta),q=smooth(.2,.9,L.cup);return flat+(Math.min(flat,.5*G*a*a/L.Rmax)-flat)*q}
+// however short its life, the edge of a wide cap cannot be thrown down faster than a couple of metres a second
+function droop(L,eta,a){const flat=(.09*eta*eta+.5*smooth(1.2,3,eta))*Math.min(1,1.45*(L.tt-L.te)/L.Rmax),q=smooth(.2,.9,L.cup);return flat+(Math.min(flat,.5*G*a*a/L.Rmax)-flat)*q}
 function lamShape(L,t){const a=lamAge(L,t),eta=lamEta(L,t),aE=L.tab.tt/L.tab.dt*L.tdt,x=(a<=L.te||L.tt<=aE?Math.min(a,L.tt):L.te+(Math.min(a,L.tt)-L.te)*(aE-L.te)/(L.tt-L.te))/L.tdt;
   // radius and the share of the liquid that has reached the rim come from the thin-sheet table
   const f=a<=0?0:tabv(L.tab.R,x)/L.tab.Rm*Math.min(1,a/(.12*L.te)),mf=a<=0?0:tabv(L.tab.M,x);
@@ -2598,13 +2599,14 @@ function request(){dirty=true;if(job&&job.kind==='fine'){job=null;busy('')}}
 function busy(s){const b=$('#busy');b.textContent=s;b.classList.toggle('on',!!s);if(!s)b.classList.remove('tap')}
 const locked=()=>!!(seq||(job&&job.kind!=='fine'));
 function lock(){$('#app').classList.toggle('lock',locked())}
-let last=null,hold=0,diag={fine:0,err:0,n:0};
+// how much detail a paused picture is drawn with while something is being adjusted
+let adj=.45,last=null,hold=0,diag={fine:0,err:0,n:0};
 function present(){
   if(!last)return;
   if(last.k==='fine'){if(hq.tex&&hq.w===canvas.width&&hq.h===canvas.height)drawPost(hq.tex,null,hq.w,hq.h,last.taps)}
   else if(lo.tex&&lo.w===canvas.width&&lo.h===canvas.height)drawPost(lo.tex,null,lo.w,lo.h,last.taps,null,last.uv)}
 function liveFrame(){
-  const cw=canvas.width,ch=canvas.height,lw=Math.max(64,Math.round(cw*scale)),lh=Math.max(64,Math.round(ch*scale));
+  const sc=playing?scale:Math.min(scale,adj),cw=canvas.width,ch=canvas.height,lw=Math.max(64,Math.round(cw*sc)),lh=Math.max(64,Math.round(ch*sc));
   target(lo,cw,ch);upload(time);
   const eco=P.quality==='save',K=P.strobe>1?P.strobe:1;
   for(let i=0;i<K;i++){if(K>1)upload(time-(K-1-i)*P.strobeGap);drawScene(lo,lw,lh,1,eco?56:QUAL.live.steps,eco?0:QUAL.live.sh,null,QUAL.live.g,i?{max:1}:null)}
@@ -2643,7 +2645,7 @@ let glLost=false,glLostT=0,glResets=0;
 // falls behind the clock. Reading one pixel back after each piece of drawing makes the page wait until the phone has really
 // finished it. So nothing is ever left queued: the picture on screen is always the latest one asked for, pausing changes
 // nothing, and the frame rate that sets the playback resolution is the phone's real one.
-const PX=new Uint8Array(4);let playTs=0,skip=0;
+const PX=new Uint8Array(4);let playTs=0,skip=0,adjT=0;
 function sync(fbo){gl.bindFramebuffer(gl.FRAMEBUFFER,fbo||null);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,PX)}
 function loop(ts){
   requestAnimationFrame(loop);
@@ -2661,7 +2663,9 @@ function loop(ts){
       if(fcount%600===0)ceil=Math.min(1,ceil*1.1)}
     syncClock();liveFrame();sync();idleT=ts;return}
   if(job&&job.kind!=='fine'){stepJob();return}
-  if(dirty){dirty=false;liveFrame();sync();idleT=ts;syncClock();return}
+  if(dirty){dirty=false;const b=performance.now();liveFrame();sync();idleT=ts;syncClock();
+    // the first picture after a rest can be slow for other reasons, so only a run of them counts
+    const c=performance.now()-b;if(b-adjT<250)adj=clamp(adj*clamp(Math.sqrt(24/Math.max(c,1)),.6,1.08),.16,.6);adjT=b+c;return}
   if(hold>0){hold--;present();sync();return}
   if(job){stepJob();return}
   if(idleT&&ts-idleT>260&&!interacting){idleT=0;startJob('fine',canvas.width,canvas.height)}
@@ -2727,7 +2731,7 @@ function syncClock(){
   const c=$('#clock'),f=(time-scene.tMin)/(scene.tMax-scene.tMin);{const tr=$('#track');tr.setAttribute('aria-valuenow',Math.round(f*100));tr.setAttribute('aria-valuetext',c.textContent)}
   let ev='',hit=null;for(const e of scene.events)if(e.t<=time+.05){ev=e;if(e.hit)hit=e}
   if(ev&&ev.pk&&hit&&time<hit.until)ev=hit;ev=ev?ev.label:'';
-  ev=ev||'Drop 1 falling';c.textContent=(time>=0?'+':'−')+tms(Math.abs(time));$('#cap').textContent=ev;{const fl=$('#fl'),k=P.strobe>1?P.strobe:0;fl.classList.toggle('on',!!k);if(k)fl.textContent=k+' flashes'}canvas.setAttribute('aria-label','The splash: '+ev);$('#track').setAttribute('aria-valuetext',c.textContent+', '+ev);
+  ev=ev||'Drop 1 falling';c.textContent=(time>=0?'+':'−')+tms(Math.abs(time));$('#cap').textContent=ev;onTime.forEach(f=>f());{const fl=$('#fl'),k=P.strobe>1?P.strobe:0;fl.classList.toggle('on',!!k);if(k)fl.textContent=k+' flashes'}canvas.setAttribute('aria-label','The splash: '+ev);$('#track').setAttribute('aria-valuetext',c.textContent+', '+ev);
   $('#track .fill').style.width=(f*100)+'%';$('#track .thumb').style.left=(f*100)+'%';drawRig()}
 $('#fl').onclick=()=>{if(locked())return;P.tab='Camera';$('#app').classList.remove('folded');buildPanel();layout();save();
   const h=[...document.querySelectorAll('#panel h3,#panel .gh,#panel .group>div:first-child')].find(e=>e.textContent.trim()==='Flash');if(h)h.scrollIntoView({block:'start'})};
@@ -2806,7 +2810,10 @@ function drawRig(){
 /* ---------------------------------------------------------------- controls */
 let rows=[],panelStale=false;
 function syncRows(){rows.forEach(f=>f())}
-let onScene=null;
+let onScene=null,onTime=[];
+// a line at the top of the jet and cap controls when what they shape is not in the picture at this moment
+function seen(g,why,go,name){const b=el('button','res');b.onclick=()=>{setPlaying(false);setTime(go())};
+  const u=()=>{const w=why();b.style.display=w?'':'none';if(w)b.textContent=w+' Show the '+name};g.appendChild(b);onTime.push(u);u()}
 function changed(phys){if(phys){scene=buildScene(P);time=clamp(time,scene.tMin,scene.tMax);ticks();if(onScene)onScene()}request();syncClock();save()}
 const hint=(g,t)=>g.appendChild(el('div','note',t));
 const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
@@ -2939,19 +2946,23 @@ const PANES={
     const fate=((scene.drops.find(q=>q.i===k&&!q.sa)||{}).fate||{}).type||'pool',builtFate=fate;
     {const u0=onScene;onScene=()=>{u0&&u0();const f=((scene.drops.find(q=>q.i===k&&!q.sa)||{}).fate||{}).type||'pool';panelStale=f!==builtFate}}
     if(fate==='pool'){g=group(p,'Jet','stem');
+    const sy=()=>scene.systems.find(s=>s.ci===k&&!s.sa),jl=()=>scene.lams.find(L=>L.sys===sy()&&L.beta<.5);
+    seen(g,()=>{const s=sy();if(!s)return'';return jetZ(s,time)<.25*s.zPk?(time<s.tPk?'The jet is not up yet at this moment.':'The jet has fallen by this moment.'):
+      (d.stemPinch>0&&jl()&&time<=jl().tc)?'Neck pinch shows once the cap opens.':''},()=>{const L=jl(),s=sy();return d.stemPinch>0&&L&&jetZ(s,time)>=.25*s.zPk?L.tc+.9*L.te:L?L.tc+.9*L.te:s.tPk},'jet');
     slider(g,{label:'Thickness',min:.4,max:2,step:.05,get:()=>d.stemW==null?1:d.stemW,set:v=>d.stemW=v,fmt:pct,phys:1});
-    slider(g,{label:'Bend',min:-1,max:1,step:.02,get:()=>d.stemBend||0,set:v=>d.stemBend=v,fmt:v=>Math.abs(v)<.01?'Straight':(v>0?'Right ':'Left ')+Math.round(Math.abs(v)*100)+'%',phys:1});
+    if(TIER<2)slider(g,{label:'Bend',min:-1,max:1,step:.02,get:()=>d.stemBend||0,set:v=>d.stemBend=v,fmt:v=>Math.abs(v)<.01?'Straight':(v>0?'Right ':'Left ')+Math.round(Math.abs(v)*100)+'%',phys:1});
     slider(g,{label:'Bulge below tip',min:0,max:1,step:.01,get:()=>d.stemBulge||0,set:v=>d.stemBulge=v,fmt:pct,phys:1});
     if(TIER<2)slider(g,{label:'Neck pinch',min:0,max:1,step:.01,get:()=>d.stemPinch||0,set:v=>d.stemPinch=v,fmt:pct,phys:1});
     slider(g,{label:'Base width',min:0,max:2.5,step:.05,get:()=>d.stemFoot==null?1:d.stemFoot,set:v=>d.stemFoot=v,fmt:pct,phys:1});
-    hint(g,'Shapes the jet this drop throws up. Extra valve time makes it fatter.')}
+    hint(g,'Shapes the jet this drop throws up. Extra valve time makes it fatter.'+(TIER>1?' Bend and Neck pinch need the full renderer: see App in Tools.':''))}
     if(k&&fate==='lam'){g=group(p,'Cap','cap');
+      {const cl=()=>scene.lams.find(L=>L.ci===k);seen(g,()=>{const L=cl();return!L?'':time<L.tc+.15*L.te?'The cap has not opened at this moment.':time>tearT(L)?'The cap has gone by this moment.':''},()=>{const L=cl();return L.tc+.9*L.te},'cap')}
       slider(g,{label:'Cup',min:-1,max:1,step:.02,get:()=>d.cup||0,set:v=>d.cup=v,fmt:v=>Math.abs(v)<.01?'Natural':(v>0?'Up ':'Down ')+Math.round(Math.abs(v)*100)+'%',phys:1});
       slider(g,{label:'Lean to one side',min:0,max:1,step:.01,get:()=>d.flare||0,set:v=>d.flare=v,fmt:pct,phys:1});
-      slider(g,{label:'Twist',min:-1,max:1,step:.02,get:()=>d.twist||0,set:v=>d.twist=v,fmt:v=>Math.abs(v)<.01?'None':(v>0?'+':'−')+Math.round(Math.abs(v)*100)+'%',phys:1});
+      if(TIER<2)slider(g,{label:'Twist',min:-1,max:1,step:.02,get:()=>d.twist||0,set:v=>d.twist=v,fmt:v=>Math.abs(v)<.01?'None':(v>0?'+':'−')+Math.round(Math.abs(v)*100)+'%',phys:1});
       slider(g,{label:'Fingers',min:4,max:30,step:1,get:()=>d.fingers>=5?d.fingers:4,set:v=>d.fingers=v<5?0:v,fmt:v=>v<5?'Auto':String(v),phys:1});
       slider(g,{label:'Finger length',min:0,max:2,step:.05,get:()=>d.fingerLen==null?1:d.fingerLen,set:v=>d.fingerLen=v,fmt:pct,phys:1});
-      slider(g,{label:'See-through',min:0,max:1,step:.01,get:()=>d.film||0,set:v=>d.film=v,fmt:pct,phys:1});
+      if(TIER<2)slider(g,{label:'See-through',min:0,max:1,step:.01,get:()=>d.film||0,set:v=>d.film=v,fmt:pct,phys:1});
       if(TIER<2){slider(g,{label:'Wall thickness',min:0,max:1,step:.01,get:()=>d.wall||0,set:v=>d.wall=v,fmt:v=>v<.005?'Natural':'+'+pct(v),phys:1});
         slider(g,{label:'Folded rim',min:0,max:1,step:.01,get:()=>d.fold||0,set:v=>d.fold=v,fmt:v=>v<.005?'None':pct(v),phys:1})}
       hint(g,'Shapes the cap this drop makes when it hits a jet. See-through lets the backdrop show through milk; the rim stays solid. Thick walls give clear caps dark edges. A folded rim flops over on the side the cap leans to.')}
@@ -3093,7 +3104,7 @@ const PANES={
 };
 const DESK=matchMedia('(min-width:1180px) and (min-height:560px)');
 function buildPanel(){
-  const tabs=$('#tabs'),panel=$('#panel'),y=panel.scrollTop;tabs.textContent='';panel.textContent='';rows=[];onScene=null;panelStale=false;
+  const tabs=$('#tabs'),panel=$('#panel'),y=panel.scrollTop;tabs.textContent='';panel.textContent='';rows=[];onScene=null;onTime=[];interacting=0;$('#frame').classList.remove('adj');panelStale=false;
   Object.keys(PANES).forEach(n=>{const b=el('button',n===P.tab?'on':'',n);b.setAttribute('role','tab');b.setAttribute('aria-selected',n===P.tab);
     b.onclick=()=>{P.tab=n;$('#app').classList.remove('folded');buildPanel();panel.scrollTop=0;layout();save()};tabs.appendChild(b)});
   if(DESK.matches){
@@ -3127,6 +3138,7 @@ function tall(p){liqSet(p,'Milk');p.height=650;p.depth=13;Object.assign(p.drops[
   Object.assign(p.cam,{el:5,dist:330,ty:31,zoom:1})}
 // a complete look: the named lighting arrangement, with the lamp under the pool off unless that arrangement uses it
 function look(p,rig){const r=LRIGS[rig];p.edit=JSON.parse(JSON.stringify(DEF.edit));p.vig=DEF.vig;p.dof=DEF.dof;p.shadows=DEF.shadows;p.flash=0;p.strobe=1;p.lights=JSON.parse(JSON.stringify(r[1]));p.under=Object.assign({},p.under,r[2]?Object.assign({on:true,x:0,z:0},r[2]):{on:false})}
+function tint(p,c,rig){p.colors=Object.assign({},p.colors,c);p.basin='black';look(p,rig)}
 const SETUPS=[
   ['Umbrella','Second drop meets the jet at full height and opens into a wide cap.',p=>{p.drops[1].x=.4},S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.95:100,1],
   ['Three drops','The umbrella with a third drop hanging just above it, as in a classic canvas print.',p=>{p.drops[2].on=true;p.drops[2].delay=14;p.drops[2].D=4;p.drops[1].x=1.6},S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.95:100,.62],
@@ -3161,6 +3173,27 @@ const SETUPS=[
       p.colors=Object.assign({},p.colors,{bg:'#a9a69f',glow:'#c9c6be',pool:'#3a4a55',d1:'#1d2a33',d2:'#1d2a33'});p.basin='black';look(p,'strips');p.glow=.6;p.bgp={pat:'spot',size:2,soft:.3,angle:0};
       p.lights.forEach((l,i)=>{l.on=i<2;l.power=.4});p.edit=Object.assign({},p.edit,{con:.3,sat:-.4});p.vig=.1;p.dof=.4;Object.assign(p.cam,{el:3,dist:190,ty:26,zoom:1.1})},
     S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.4:S.systems[0].tPk,0,null,1],
+  ['Double decker','Two caps on one tall jet: the first is still open when the next drop lands on the tip above it.',
+    p=>{tall(p);p.stretch=.4;tint(p,{bg:'#0d1626',glow:'#2c4a78',pool:'#f1ead9',d1:'#f6f0e2',d2:'#f6f0e2',d3:'#ff7a3d',d4:'#23b5b0'},'strips');p.drops[0].stemW=.75;Object.assign(p.drops[2],{on:true,D:5,x:.2,cup:-.15,fingers:18,fingerLen:.8});Object.assign(p.drops[3],{on:true,D:4,x:.2,delay:9,cup:.75,fingers:12,fingerLen:.7});Object.assign(p.cam,{el:7,dist:290,ty:30,zoom:1.15})},
+    S=>S.lams[1]?S.lams[1].tc+S.lams[1].te*.75:S.systems[0].tPk,0,p=>{aimAt(p,2);p.drops[2].delay-=10},1],
+  ['Jellyfish','A see-through dome trailing long fingers, glowing from a lamp under the pool.',
+    p=>{tall(p);p.stretch=.5;tint(p,{bg:'#03060f',glow:'#0a1a3a',pool:'#0c2f6b',d1:'#8fd0ff',d2:'#8fd0ff',d3:'#e58cff'},'glow');Object.assign(p.drops[0],{stemW:.7,stemBend:.35});Object.assign(p.drops[2],{on:true,D:5.2,x:.2,cup:-.45,film:.75,fingers:16,fingerLen:1.9});Object.assign(p.cam,{el:7,dist:300,ty:30,zoom:1.05})},
+    S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*1.15:S.systems[0].tPk,0,p=>aimAt(p,2),1],
+  ['Saturn','A slanting shot throws a tilted ring of colour around the head of the jet.',
+    p=>{tint(p,{bg:'#0a0812',glow:'#2a1c4a',pool:'#1b1430',d1:'#ffd9a0',d2:'#ff9d5c'},'warmcool');Object.assign(p.drops[0],{D:5.2,stemBulge:.8});Object.assign(p.drops[1],{D:4.2,ang:28,dir:20,x:0,fingers:26,fingerLen:.5,cup:-.05});Object.assign(p.cam,{el:9,dist:200,ty:15,zoom:1.4})},
+    S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.9:100,0,p=>aimAt(p,1),1],
+  ['Molten chalice','Liquid metal in gold light: a twisted cup with a folded rim on a narrow neck.',
+    p=>{liqSet(p,'Liquid metal');p.stretch=.4;p.height=600;tint(p,{bg:'#120a05',glow:'#4a2a10',pool:'#c98a3a',d1:'#e6ad55',d2:'#f3c877'},'sunset');Object.assign(p.drops[0],{D:6,pulse:12,stemW:.9,stemFoot:2,stemPinch:.6,stemBulge:.4});Object.assign(p.drops[1],{D:4,x:.6,cup:.8,flare:.2,twist:.7,wall:.7,fold:.5,fingerLen:.4});Object.assign(p.cam,{el:6,dist:230,ty:24,zoom:1.1})},
+    S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.6:100,.6,null,1],
+  ['Shattered lace','Thin water hit very hard: the cap is riddled with holes and tears into a net of threads.',
+    p=>{liqSet(p,'Water');tint(p,{bg:'#07141c',glow:'#1d5a72',pool:'#0b2b3a',d1:'#bfeaf5',d2:'#d8f6ff'},'rim');p.look='milk';p.trans=.6;p.drops[0].D=5.5;Object.assign(p.drops[1],{D:4.6,x:.2,pres:22,cup:-.3,film:.3,fingers:24});p.stray=.6;Object.assign(p.cam,{el:10,dist:230,ty:16,zoom:1.05})},
+    S=>S.lams[0]?S.lams[0].tc+S.lams[0].te+.5*(S.lams[0].tt-S.lams[0].te):100,0,p=>aimAt(p,1),1],
+  ['Orchid','A soft pink cup leaning off a bent stem, its rim folded into petals.',
+    p=>{liqSet(p,'Stretchy milk');p.height=600;tint(p,{bg:'#e9dfe2',glow:'#fff7f5',pool:'#f4e6ea',d1:'#6fae7a',d2:'#e0559a'},'front');Object.assign(p.drops[0],{D:6,pulse:10,stemW:.65,stemBend:.5,stemPinch:.5});Object.assign(p.drops[1],{D:4.4,x:.6,cup:.6,flare:.5,twist:-.3,fold:.9,film:.35,fingerLen:.3,fingers:7});p.rand=Object.assign({},p.rand,{rim:1});Object.assign(p.cam,{el:9,dist:250,ty:22,tx:4,zoom:1.1})},
+    S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.8:100,.6,p=>aimAt(p,1),1],
+  ['Crown royal','Three crowns bloom together around a central jet, in jewel colours.',
+    p=>{tint(p,{bg:'#090611',glow:'#33205c',pool:'#2b1640',d1:'#efe7dc',d2:'#d81e5b',d3:'#f0a202',d4:'#1fa5a0'},'strips');p.mu=2;const q=[[-17,9],[17,9],[0,-17]];q.forEach((a,k)=>Object.assign(p.drops[k+1],{on:true,D:4.8,x:a[0],z:a[1],delay:k?1:62}));Object.assign(p.cam,{el:22,dist:230,ty:6,zoom:1.1})},
+    S=>S.systems.length>1?S.systems[S.systems.length-1].t0+9:80,0,null,1],
   ['Side shot','Drop 2 is fired almost level from the left and strikes the top of the jet side on, throwing a disc that stands on edge.',
     p=>{const d=p.drops[1];d.ang=70;d.dir=0;d.x=0;d.D=3.6;p.cam.az=30;p.cam.el=12;p.cam.zoom=1;p.cam.ty=13},S=>S.lams[0]?S.lams[0].tc+S.lams[0].te*.6:100,0,p=>aimAt(p,1)],
   ['Clear on milk','A drop of clear water opens into a glassy cap on a milk jet.',
